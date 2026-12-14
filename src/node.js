@@ -376,9 +376,13 @@ export function apply(ctx, config) {
         complete: true,
         interpolate: false,
         text: (context) => {
-          const hasStructured = context?.agent?.ctx?.tools
-            ?.schemas?.(context.agent)
-            ?.some(tool => tool.name === 'structured_output') === true
+          const toolsService = context?.agent?.ctx?.tools
+          // 0.2.2 有 schemas(agent)；0.3.0 移除它（tool-registry-roots），改由 getAll(agent) 列条目。
+          const listedTools = typeof toolsService?.schemas === 'function'
+            ? toolsService.schemas(context.agent)
+            : (typeof toolsService?.getAll === 'function' ? toolsService.getAll(context.agent) : undefined)
+          const hasStructured = Array.isArray(listedTools)
+            && listedTools.some(tool => tool?.name === 'structured_output')
           return hasStructured
             ? fusedMinimalPrompt(ANCHORS.structuredOutputFull, activeBlock())
             : (state.fusedMinimal ?? fusedMinimalPrompt('', activeBlock()))
