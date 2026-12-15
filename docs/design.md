@@ -33,7 +33,8 @@ last_reviewed: 2026-11-28
   Web RPC 通道）、`agentPresets`（可选：预设枚举与组合名解析）。
 - 依赖宿主包：`@deepseek-ai/schemastery`（Config 校验）、
   `@deepseek-ai/dsh-system-prompt`（`renderPrompt`，缺失时用内置 `fallbackRender`）、
-  `@deepseek-ai/dsh-scope`（`createScope`，用于租约不可用时的临时作用域）。
+  `@deepseek-ai/dsh-scope`（`createScope`，用于租约不可用时的临时作用域）、
+  `@deepseek-ai/dsh-tools/pipeline`（`ToolStep.capture`，预览时携带只读工具快照以渲染 PTC tools 段）。
   解析失败不抛错，由 `src/host.js` 的 `loadHost()` 返回 `undefined` 并降级。
 - 被依赖：无。本插件是叶节点，其他模块不消费它的导出。
 - 跨模块改动路由：动到浏览器注册点（slot 名/顺序）先读 `docs/design.md` 的

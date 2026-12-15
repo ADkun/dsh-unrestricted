@@ -49,6 +49,7 @@ import { builtinTemplate, defaultTemplateDir, loadTemplates } from './templates.
 const z = loadHost('@deepseek-ai/schemastery')
 const systemPromptModule = loadHost('@deepseek-ai/dsh-system-prompt')
 const scopeModule = loadHost('@deepseek-ai/dsh-scope')
+const toolsPipeline = loadHost('@deepseek-ai/dsh-tools/pipeline')
 
 /**
  * Fallback renderer used only when `@deepseek-ai/dsh-system-prompt` cannot be
@@ -102,9 +103,52 @@ function ok(value) {
   return { ok: true, value }
 }
 
-/** Read the config value whether the host passed a schemastery handle or a plain object. */
+/**
+ * Detect whether `structured_output` is exposed on an agent across DSH versions:
+ * `tools.get` / `tools.getAll` on DSH >= 0.2.3, `tools.schemas` on DSH <= 0.2.2.
+ * Never throws — any registry error degrades to "not present".
+ * @param agent - the live agent whose tool registry to inspect.
+ * @returns whether the `structured_output` tool is available.
+ */
+export function hasStructuredOutputTool(agent) {
+  const tools = agent?.ctx?.tools
+  if (tools === undefined) return false
+  if (typeof tools.get === 'function') {
+    try {
+      if (tools.get('structured_output', agent) !== undefined) return true
+    } catch (error) {
+      if (error?.code === 'TOOL_REGISTRY_UNAVAILABLE') return false
+    }
+  }
+  if (typeof tools.getAll === 'function') {
+    try {
+      const list = tools.getAll(agent)
+      return Array.isArray(list) && list.some(tool => tool?.name === 'structured_output')
+    } catch {
+      return false
+    }
+  }
+  if (typeof tools.schemas === 'function') {
+    try {
+      return tools.schemas(agent)?.some?.(tool => tool?.name === 'structured_output') === true
+    } catch {
+      return false
+    }
+  }
+  return false
+}
+
+/**
+ * Read the config value whether the host passed a schemastery handle or a plain
+ * object. A handle whose `.get()` resolves to `undefined` falls back to `{}` so
+ * a not-yet-initialized volatile config never yields `undefined` downstream.
+ */
 function readConfigValue(config) {
-  return typeof config?.get === 'function' ? config.get() : (config ?? {})
+  if (config !== null && typeof config === 'object' && typeof config.get === 'function') {
+    const current = config.get()
+    return current === undefined ? {} : current
+  }
+  return config ?? {}
 }
 
 /**
@@ -203,6 +247,26 @@ export function apply(ctx, config) {
   void ensureTemplates()
 
   /**
+   * Capture a read-only ToolStep for standing-scope previews on DSH >= 0.2.3 so
+   * PTC presets render their `tools:ptc-only` / `tools:sdk` sections during
+   * preview. Returns `undefined` on older hosts, when no root tool registry is
+   * active, or when `@deepseek-ai/dsh-tools/pipeline` cannot be resolved — preview
+   * then degrades to the previous assembly; nothing else changes.
+   * @param scope - the scope key to capture tools for, or `undefined` for global.
+   */
+  function capturePreviewToolStep(scope) {
+    const tools = ctx.get('tools')
+    if (tools === undefined || typeof tools.getAll !== 'function') return undefined
+    const ToolStep = toolsPipeline?.ToolStep
+    if (typeof ToolStep?.capture !== 'function') return undefined
+    try {
+      return ToolStep.capture(tools, scope)
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
    * Read the standing assembly of a preset using the registry's scope lease
    * (DSH >= 0.2.1) or a temporary mounted scope fallback. In rosterless
    * profiles, assemble the global host layer directly.
@@ -212,12 +276,14 @@ export function apply(ctx, config) {
     await ctx.loader.await()
     const presets = ctx.get('agentPresets')
     if (presets === undefined) {
-      return await ctx.systemPrompt.assemble({})
+      const toolStep = capturePreviewToolStep(undefined)
+      return await ctx.systemPrompt.assemble(toolStep === undefined ? {} : { toolStep })
     }
     if (typeof presets.acquireScope === 'function') {
       const lease = await presets.acquireScope(presetId)
       try {
-        return await ctx.systemPrompt.assemble({ scope: lease.key })
+        const toolStep = capturePreviewToolStep(lease.key)
+        return await ctx.systemPrompt.assemble(toolStep === undefined ? { scope: lease.key } : { scope: lease.key, toolStep })
       } finally {
         await lease[Symbol.asyncDispose]()
       }
@@ -225,13 +291,15 @@ export function apply(ctx, config) {
     const createScope = scopeModule?.createScope
     if (typeof createScope !== 'function') {
       // No scope primitive available: probe the standing global assembly.
-      return await ctx.systemPrompt.assemble({})
+      const toolStep = capturePreviewToolStep(undefined)
+      return await ctx.systemPrompt.assemble(toolStep === undefined ? {} : { toolStep })
     }
     const key = {}
     const scope = createScope(ctx, key)
     try {
       await presets.mount(scope.ctx, presetId)
-      return await ctx.systemPrompt.assemble({ scope: key })
+      const toolStep = capturePreviewToolStep(key)
+      return await ctx.systemPrompt.assemble(toolStep === undefined ? { scope: key } : { scope: key, toolStep })
     } finally {
       await scope.dispose()
     }
@@ -376,14 +444,7 @@ export function apply(ctx, config) {
         complete: true,
         interpolate: false,
         text: (context) => {
-          const toolsService = context?.agent?.ctx?.tools
-          // 0.2.2 有 schemas(agent)；0.3.0 移除它（tool-registry-roots），改由 getAll(agent) 列条目。
-          const listedTools = typeof toolsService?.schemas === 'function'
-            ? toolsService.schemas(context.agent)
-            : (typeof toolsService?.getAll === 'function' ? toolsService.getAll(context.agent) : undefined)
-          const hasStructured = Array.isArray(listedTools)
-            && listedTools.some(tool => tool?.name === 'structured_output')
-          return hasStructured
+          return hasStructuredOutputTool(context?.agent)
             ? fusedMinimalPrompt(ANCHORS.structuredOutputFull, activeBlock())
             : (state.fusedMinimal ?? fusedMinimalPrompt('', activeBlock()))
         },
