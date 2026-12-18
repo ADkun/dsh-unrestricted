@@ -28,8 +28,10 @@ DeepSeek Harness 的「破限模式」插件：一个开关，把执行规则融
 
 ## 红线
 
-1. **只进不出**：禁止向上游开 PR、向 `origin` 推送分支或 tag（来源：用户
-   2026-10-18 决定，见 [fork 策略](docs/fork-policy.md)）。`origin` 只用于 fetch。
+1. **只进不出（只对原作者仓库）**：禁止向原作者仓库（上游 `yexi-by/dsh-unrestricted`）
+   开 PR、推送分支或 tag；向**自己的 fork** 推送是允许的——本机 `origin` 即
+   `ADkun/dsh-unrestricted`，可正常 push（来源：用户 2026-10-18 决定 + 2026-12-18
+   澄清「远端命名随机器而变」，见 [fork 策略](docs/fork-policy.md)）。
 2. **发布线不可改写**：`master` 永不 rebase、永不 force-push；同步一律走
    `sync/upstream-vX.Y.Z` 合并分支（来源：同步约定；改写会让已安装用户无法快进）。
 3. **生成物不手改**：`lib/client.js` 与 `lib/client.js.map` 只由 `pnpm build`

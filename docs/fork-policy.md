@@ -2,7 +2,7 @@
 title: dsh-unrestricted fork 维护策略
 owner: ADkun
 status: current
-last_reviewed: 2026-10-18
+last_reviewed: 2026-12-18
 ---
 
 # fork 维护策略
@@ -14,8 +14,10 @@ last_reviewed: 2026-10-18
 三条推论，逐条都要能解释：
 
 1. **不向上游提 PR、不向上游推送分支与 tag。** 上游是 `yexi-by/dsh-unrestricted`，
-   在本仓库里只以 `origin` 存在，且只用于 `git fetch`。曾经设想过反向 PR，
-   已明确放弃。
+   只用于 `git fetch`。**远端命名随机器而变**：把上游配成 `origin` 的机器上，
+   `origin` 即只读上游；本机的 `origin` 是自有 fork `ADkun/dsh-unrestricted`，可正常
+   推送。被禁止的始终是「向原作者仓库推送」，不是「向自己的 fork 推送」。曾经设想过
+   反向 PR，已明确放弃。
 2. **分叉的原因不是体量，是方向。** 上游作者只接受「功能实现」方向的改动；
    本 fork 侧重「使用便利性」——设置页迁移成一节、任意预设自动适配、
    开关放进输入框内部工具栏。方向不同不构成缺陷，因此并存而不是合并。
@@ -30,14 +32,15 @@ last_reviewed: 2026-10-18
 
 | 分支 | 角色 | 规则 |
 | --- | --- | --- |
-| `origin/master`（上游） | 只读来源 | 禁止推送；同步时只 `fetch` 后合并 |
+| `origin/master` 或 `upstream/master`（按机器命名，指原作者仓库） | 只读来源 | 禁止推送；同步时只 `fetch` 后合并 |
 | `master`（本仓库发布线） | 用户安装的就是它 | 禁止 rebase、禁止 force-push；只接受 `--no-ff` 合并进入 |
 | `sync/upstream-vX.Y.Z` | 一次性同步分支 | 只含上游内容，不带 fork 自有功能；合并完即打 tag |
 | `feat/<主题>` | 单主题功能线 | 一个主题一条；合入 `master` 用 `--no-ff`；发布后再快进或删除 |
 
-`master` 的上游跟踪必须指向 **`fork/master`**（本仓库自己的远端），不是
-`origin/master`。这一点每次重装或重建克隆后都要核对一次：跟踪错误会让
-"顺手 push"直接落到上游地址上。
+`master` 的上游跟踪必须指向**自有 fork 的远端**（按机器命名：本机为 `origin/master`，
+即 `ADkun/dsh-unrestricted`；若某机器把原作者仓库配成 `origin`、自有 fork 配成
+`fork`，则应是 `fork/master`）。每次重装或重建克隆后都要核对一次：跟踪错误会让
+"顺手 push"直接落到原作者仓库上。
 
 ## 上游发布新版本时
 
