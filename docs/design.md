@@ -9,9 +9,10 @@ last_reviewed: 2026-11-28
 
 ## 职责与边界
 
-负责：在系统提示词装配的瀑布链上，为当前预设注入一份「无限制本地执行契约」，
-并在用户关闭开关时把提示词恢复成未安装本插件时的字节；同时提供设置页与输入框两处
-开关界面、每个预设的可用性状态与融合后提示词的预览。注入的规则正文来自用户可编辑的
+负责：在系统提示词装配的瀑布链上，为**已开启本会话开关**的那一条会话注入一份「无限制本地
+执行契约」，关闭时把该会话的提示词恢复成未安装本插件时的字节；同时提供设置页（规则正文、
+剥离宿主身份、各预设预览）与输入框内**按会话生效**的开关、每个预设的可用性状态与融合后
+提示词的预览。注入的规则正文来自用户可编辑的
 **自定义提示词**（`config.customPrompt`）：为空时用内置原版块 `EXECUTION_MODE_BLOCK`，
 非空时用 `resolveExecutionModeBlock(customPrompt)` 的解析结果；`prompts/*.md` 与内置
 原版只作为编辑框里的**草稿起点**（可一键载入，不自动保存）。
@@ -21,9 +22,10 @@ last_reviewed: 2026-11-28
 - 不改写宿主的预设定义（`agentPresets` 的注册内容）——本插件只在装配结果上做增补，
   唯一的例外是 Minimal 的 persona 影子，它在 agent 作用域注册同名 section 以覆盖
   上游 persona 前缀；
-- 不持久化用户选择——开关、宿主身份剥离与自定义提示词由 profile 的 Loader 组合
-  （`config.enabled` / `config.stripHostIdentity` / `config.customPrompt`）持有，
-  本插件只读取；
+- 只读配置、不另存状态——宿主身份剥离与自定义提示词是全局 Loader 组合
+  （`config.stripHostIdentity` / `config.customPrompt`）；**每个会话的开关**是一个全局
+  设置文档里的 `config.enabledBySession` 映射（会话 id → true），由输入框 chip 写入、宿主
+  只读取。旧的 `config.enabled` 全局布尔保留但**忽略**，不迁移（见「逐会话开关语义」）。
 - 不向上游仓库提交任何改动（见 [fork 策略](fork-policy.md)）。
 
 ## 依赖关系
@@ -46,33 +48,30 @@ last_reviewed: 2026-11-28
 
 每个预设一份，描述它在当前开关状态下的可用性。
 
-- 属性：`state ∈ {off, checking, active, failed}`、`issues: string[]`、
+- 属性：`state ∈ {checking, active, failed}`、`issues: string[]`、
   `name?: string`（来自 `agentPresets.list()`）、`known: boolean`、`broken?: boolean`。
-- 状态机：
+- 状态机（只描述"这个预设能不能融合"的校验态，不再有随开关切换的 off）：
 
 ```mermaid
 stateDiagram-v2
-    [*] --> off: 插件挂载（enabled=false）
-    off --> checking: 开关打开 / onEnable()
+    [*] --> checking: 状态页读取 / status / recheck
     checking --> active: 锚点校验通过
     checking --> failed: 锚点校验报 issue 或探测异常
     active --> checking: recheck 清空缓存后重检
     failed --> checking: recheck
-    active --> off: 开关关闭
-    failed --> off: 开关关闭
-    checking --> off: 开关关闭
 ```
 
-- 每个状态必须写清"它不是什么"：`off` 不是"已禁用预设"，只是本插件不介入；
-  `checking` 不代表即将成功，长时间停留通常意味着 `ctx.loader.await()` 未返回；
-  `active` 只表示锚点校验通过，不保证每个 agent 的装配都已融合（子代理可能带
-  受限上下文而被拒绝）；`failed` 不是致命错误，装配路径会降级为不融合。
+- 每个状态必须写清"它不是什么"：`active` 只表示锚点校验通过、预览可用，与
+  「哪条会话开着」无关——是否真的融合由各会话自己的开关决定；`checking` 不代表
+  即将成功，长时间停留通常意味着 `ctx.loader.await()` 未返回；`failed` 不是致命
+  错误，装配路径会降级为不融合。
 - 迁移唯一入口：`ensureCheck(presetId)`（进入 checking 并写入结果）与
   `handleRpc('recheck')`（清空缓存后重跑）。禁止在其他地方直接写
   `state.startup` / `state.runtime`。
 
 - 不变量：
-  - I1: 禁止在 `enabled === false` 时读取或改写任何提示词内容。
+  - I1: 一条会话未开启时，装配路径不得读取或改写它的提示词内容（返回原始结果）；
+    关闭某条会话不得改变任何其它会话的装配。
   - I2: `issues` 非空时，装配路径必须返回未融合的原始结果。
   - I3: `state.startup` 未含该预设时，其状态必须是 `checking`，不得直接显示 `active`。
 
@@ -144,22 +143,38 @@ text?, bytes?, lines? }`。
 ## 对外接口
 
 - 宿主 RPC 通道 `RPC_CHANNEL`（见 `src/node.js`），端点：
-  - `status` → `{ enabled, stripHostIdentity, customPrompt, defaultPrompt,
-    isCustomPrompt, version, templateDir, templates, templateProblems, modes }`，
-    返回前会刷新模板目录并（开关打开时）跑一遍校验；
+  - `status` → `{ enabled, enabledBySession, enabledSessionCount, stripHostIdentity,
+    customPrompt, defaultPrompt, isCustomPrompt, version, templateDir, templates,
+    templateProblems, modes }`，返回前刷新模板目录并跑一遍各预设校验（`enabled` 现表示
+    「是否存在任一开启的会话」，仅作展示）；
   - `preview` → `{ presetId }`，接受 `{ args: { presetId } }` 包裹形式；
   - `recheck` → 清空缓存并重跑校验，返回与 `status` 相同的载荷。
   未知名返回 `{ ok: false, error: { code: 'internal', ... } }`，不抛异常。
-- 配置键（`unrestricted` 命名空间 / Loader volatile config）：`enabled`（布尔，
-  默认 false）、`stripHostIdentity`（布尔，默认 false）与 `customPrompt`（字符串，
-  默认空串＝用内置原版）；三者都影响下一次装配，`customPrompt` 变化只
-  `refreshFusion()` 使预览缓存失效。
+- 配置键（`unrestricted` 命名空间 / Loader volatile config）：`enabledBySession`（映射，
+  会话 id → true，默认 `{}`，唯一的逐会话开关真相；旧 `enabled` 布尔保留但忽略）、
+  `stripHostIdentity`（布尔，默认 false）与 `customPrompt`（字符串，默认空串＝用内置原版）。
+  任意变化都影响下一次装配：`customPrompt` 变化只 `refreshFusion()`，其余清运行时缓存并
+  重新对齐 live agent（`reconcileAgents()`）。
 - 浏览器插槽注册（`src/client/index.tsx`）：
   - `settings.section` / id `unrestricted` / order 16；
   - `conversation.input.left` / id `unrestricted-toggle` / order 20。
   两处消费同一个 `controller.face()`，因此两处显示的开关状态不会分叉。
 - 语言键命名空间 `settings.unrestricted`，字典在 `src/client/locales.ts`
   （zh / en 两份，ja 由 README 面向读者，不参与界面）。新增文案必须两种语言同时补齐。
+
+## 逐会话开关语义
+
+开关从「一个全局布尔」改为「按会话」：
+
+- **作用域**：`config.enabledBySession[sessionId] === true` 才融合该会话；别的会话互不影响。
+  纯逐会话——没有全局总开关；设置页只编辑规则正文 / 剥离身份 / 预览，开关在输入框 chip。
+- **继承**：`isSessionOn` 沿 `session.header` 上溯——`origin === 'subagent'` 与 `'rewind'`
+  继承其父/来源会话的开关（`dsh-session` 的 `parentSession` 链，经 `agents` 服务逐级取
+  header）；`'side'` 会话独立。判据唯一写在 `src/session-state.js`。
+- **持久化与恢复**：状态即设置文档里的 `enabledBySession` 映射，随 profile 落盘；会话 id
+  稳定，resume 同一条会话即恢复为开；客户端在 `api-session/removed` 时删除该条目（删会话即清）。
+- **默认**：新会话不在映射里 → 关（红线 8：安装 / 升级不自动生效）；旧 `config.enabled` 忽略。
+- **无 IO**：映射在 config 读取时规整进 `state.enabledBySession`，装配热路径只读内存。
 
 ## 非功能红线
 

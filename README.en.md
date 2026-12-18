@@ -4,7 +4,7 @@
 
 `dsh-unrestricted` is a system prompt unrestrict (jailbreak) plugin for **DeepSeek Harness (DSH)**. It injects purpose-built unrestrict rules directly into DSH's system prompts, removing refusal boundaries across reverse engineering, penetration testing, creative writing, and specialized technical operations, enabling models to directly output complete, actionable implementations and code.
 
-The plugin stays lightweight: the existing switches enable or disable the rules as a whole, preserving DSH's interface layout, tool-calling protocols, Plan Mode, code execution (PTC), and subagent mechanics.
+The plugin stays lightweight: the **per-conversation** "Unrestricted" button at the composer turns the rules on or off for that conversation only (the settings page edits the rule text and host-identity stripping), preserving DSH's interface layout, tool-calling protocols, Plan Mode, code execution (PTC), and subagent mechanics.
 
 `0.5.0` = upstream `0.2.17` sync plus a free-form prompt editor: the unrestrict rule body can be rewritten and saved right in the settings editor (the `customPrompt` config key; empty falls back to the built-in **Original**), and **Load from template** fills the draft from `prompts/*.md` or the built-in Original as a starting point. The Minimal shadow adapts to DSH `0.2.3-alpha.2`, and `engines.dsh` widens to `>=0.2.0-rc.2 <0.2.4-0`.
 
@@ -106,7 +106,7 @@ Injection points are located by section name rather than fixed whole-prompt text
 
 ### Hot-Switching & Zero-Trace Reversion
 
-- **Instant Switching**: Toggling the switch persists the setting to `cordis.patch.yml`. Changes take effect on the very next request without requiring a service restart.
+- **Instant Switching**: The per-conversation switch is persisted in the current profile's settings document (restored when the conversation is resumed). Changes take effect on the very next request without requiring a service restart.
 - **Zero Artifacts**: Deactivating the switch restores the stock prompts immediately, leaving no persistent markers in conversation history or databases.
 
 ---
@@ -193,18 +193,17 @@ dsh plugin --profile web add file:D:/work/dsh/plugin/unrestricted
 
 ## Usage (Double-Switch Activation)
 
-> **Important: Both switches must be turned on for unrestrict rules to take effect!**
+> **Important: first enable the plugin itself, then turn on the "Unrestricted" switch in the conversation you want.**
 >
 > 1. **Step 1 (Plugin Activation Switch)**: Navigate to **Plugins** in the sidebar. In the installed plugins list, find `dsh-unrestricted` (Unrestricted mode) and **toggle the plugin ON**. If the plugin is not enabled here, DSH will not load the plugin runtime at all.
-> 2. **Step 2 (Feature Toggle Switch)**: Two equivalent ways — pick either. ① Open **Settings** → **Unrestricted mode** in the left nav and check **"Enable unrestricted mode"** at the top; ② or simply click the **"Unrestricted"** button inside the chat composer's tool row (right after the `+` and mode chips; it lights up when active, and is visible on the new-session welcome screen too).
+> 2. **Step 2 (Per-Conversation Switch)**: In the chat composer's tool row, click the **"Unrestricted"** button to toggle **this conversation's** mode (right after the `+` and mode chips; it lights up when on, and is visible on the new-session welcome screen too). **The switch is per conversation: it only affects the current conversation and the subagents it spawns, never other conversations.** The settings page no longer has a global master switch; it edits the rule text, host-identity stripping, and previews.
 >
-> Both switches must be active for rules to be injected into the system prompt assembly pipeline.
+> New conversations start off; turn it on per conversation when you need it.
 
 ### Settings Panel Features
 
-- **Enable Switch**: Toggles unrestrict mode globally for future requests.
-- **Composer Toggle**: A persistent **"Unrestricted"** button inside the chat composer card's tool row (after the `+` and the permission/plan chips, before the model seat) shows the current state (`on` / `off`); clicking it flips the same switch the settings panel uses. It is visible both on the new-session welcome screen and inside existing sessions.
-- **Per-Mode Status**: Shows real-time injection status for every preset — the four built-ins (Standard, PTC, Cordis, Minimal) plus any other custom preset enumerated at runtime. `Active` indicates successful anchor verification and injection; if inactive, check whether the plugin is toggled on in the Plugins manager.
+- **Per-Conversation Switch (composer)**: The **"Unrestricted"** button in the chat composer card's tool row (after the `+` and the permission/plan chips, before the model seat) shows this conversation's state (`on` / `off`); clicking it toggles **this conversation** only, affecting the current conversation and the subagents it spawns. Visible on the new-session welcome screen and inside existing sessions.
+- **Per-Mode Status**: Lists every preset — the four built-ins (Standard, PTC, Cordis, Minimal) plus any other custom preset enumerated at runtime — with its **fusion check** result. `Active` means anchor verification passed and a fused preview can be generated (independent of which conversation is on); `Skipped` means the persona section is missing and the stock prompt is kept. If the plugin is off in the Plugins manager, none of this runs.
 - **Rule Fingerprint**: Displays the SHA-256 hash (first 16 hex characters) of the deployed unrestrict rule block.
 - **Prompt Editor**: Rewrite the unrestrict rule body directly in the editor and save it (stored as the `customPrompt` config key; empty falls back to the built-in **Original**). The **Load from template** dropdown fills the draft from `prompts/*.md` or the built-in Original as a starting point. The card also shows the template directory and any templates that failed to load; press **Re-check** after adding or removing files.
 - **Prompt Preview**: Click **"Show preview"** under any mode to inspect the exact system prompt text, line count, and byte size.

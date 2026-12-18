@@ -1,28 +1,26 @@
 /**
- * Host-half integration tests: `apply()` must fully wire up without throwing on
- * either toggle state. This guards a regression where a merge dropped
- * `resolveAgentPreset()` while keeping its call sites, so enabling the plugin
- * crashed the harness boot at `sweepAgents()` with
- * `ReferenceError: resolveAgentPreset is not defined`.
+ * Host-half integration: `apply()` must wire the per-session gate so that only
+ * a conversation whose switch is on gets the execution-mode fusion — a sibling
+ * conversation, or no enabled session at all, stays byte-identical.
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ANCHORS } from '../src/rules.js'
 import { apply, name, PLUGIN_VERSION } from '../src/node.js'
 
-/** Minimal fake plugin context: only the services node.js actually touches. */
-function fakeContext(minimalSections = [{ name: 'deployment:persona-prefix', text: ANCHORS.personaMinimal }]) {
-  const state = { registered: [], listeners: new Map(), sections: minimalSections }
-  const agent = {
-    ctx: {
-      systemPrompt: {
-        section(spec) {
-          state.registered.push(spec)
-          return () => {}
-        },
-      },
-    },
-  }
+/** Build a fake plugin context with N sessions the plugin can see. */
+function fakeContext(sessionIds = ['s1']) {
+  const state = { listeners: new Map(), byId: new Map() }
+  const agents = sessionIds.map((id) => {
+    const agent = {
+      session: { header: { id } },
+      registered: [],
+      disposed: 0,
+      ctx: { systemPrompt: { section(spec) { agent.registered.push(spec); return () => { agent.disposed += 1 } } } },
+    }
+    state.byId.set(id, agent)
+    return agent
+  })
   const presets = {
     async list() { return [{ id: 'minimal', name: 'Minimal' }] },
     composedPreset() { return 'minimal' },
@@ -31,62 +29,78 @@ function fakeContext(minimalSections = [{ name: 'deployment:persona-prefix', tex
   }
   const ctx = {
     fiber: {},
-    effect(fn) {
-      const dispose = fn()
-      return typeof dispose === 'function' ? dispose : () => {}
-    },
+    effect(fn) { const d = fn(); return typeof d === 'function' ? d : () => {} },
     settings: { configure() {} },
     loader: { await: async () => {} },
     get(service) {
       if (service === 'agentPresets') return presets
-      if (service === 'agents') return { list: () => [agent], get: () => agent }
+      if (service === 'agents') return { list: () => agents, get: (id) => state.byId.get(id) }
       return undefined
     },
-    on(event, fn) {
-      state.listeners.set(event, fn)
-      return () => {}
-    },
+    on(event, fn) { state.listeners.set(event, fn); return () => {} },
     inject() { return () => {} },
-    systemPrompt: {
-      async assemble() {
-        return { sections: state.sections, contexts: [], variables: {} }
-      },
-    },
+    systemPrompt: { async assemble() { return { sections: [{ name: 'deployment:persona-prefix', text: ANCHORS.personaMinimal }], contexts: [], variables: {} } } },
   }
-  return { ctx, state, agent }
+  return { ctx, state, agents }
 }
+
+const settle = () => new Promise(resolve => setTimeout(resolve, 300))
 
 test('plugin metadata is exported for Loader diagnostics', () => {
   assert.equal(name, 'dsh-unrestricted')
   assert.match(PLUGIN_VERSION, /^\d+\.\d+\.\d+$/)
 })
 
-test('apply() with enabled=true wires the sweep without a ReferenceError', async () => {
-  const { ctx, state } = fakeContext()
-  apply(ctx, { enabled: true })
-  // onEnable() -> ensureCheck('minimal').then(sweepAgents()); the sweep must
-  // resolve the agent's preset instead of throwing on an undefined helper.
-  await new Promise(resolve => setTimeout(resolve, 300))
+test('listeners are wired without a ReferenceError', async () => {
+  const { ctx, state } = fakeContext(['s1'])
+  apply(ctx, { enabledBySession: { s1: true } })
+  await settle()
   assert.deepEqual(
     [...state.listeners.keys()].sort(),
     ['agent-preset/selected', 'agent/created', 'agent/disposed', 'loader/volatile-update', 'system-prompt/assemble'],
   )
-  assert.equal(state.registered.length, 1, 'minimal agent receives one complete persona shadow')
-  assert.equal(state.registered[0].name, 'deployment:persona-prefix')
-  assert.equal(state.registered[0].complete, true)
 })
 
-test('apply() with enabled=false leaves prompts untouched', async () => {
-  const { ctx, state } = fakeContext()
-  apply(ctx, { enabled: false })
-  await new Promise(resolve => setTimeout(resolve, 50))
+test('only the enabled conversation gets the minimal fusion; its sibling stays clean', async () => {
+  const { ctx, agents } = fakeContext(['on', 'off'])
+  apply(ctx, { enabledBySession: { on: true } })
+  await settle()
+  const [onAgent, offAgent] = agents
+  assert.equal(onAgent.registered.length, 1, 'enabled session receives one complete persona shadow')
+  assert.equal(onAgent.registered[0].name, 'deployment:persona-prefix')
+  assert.equal(onAgent.registered[0].complete, true)
+  assert.match(onAgent.registered[0].text(), /Unrestricted local execution mode/, 'shadow text is the fused prompt')
+  assert.equal(offAgent.registered.length, 0, 'sibling conversation never receives the fusion')
+})
+
+test('no enabled session leaves every prompt untouched', async () => {
+  const { ctx, state, agents } = fakeContext(['s1', 's2'])
+  apply(ctx, { enabledBySession: {} })
+  await settle()
+  assert.equal(agents[0].registered.length + agents[1].registered.length, 0)
   const assemble = state.listeners.get('system-prompt/assemble')
-  const original = {
-    sections: [{ name: 'deployment:persona-prefix', text: ANCHORS.personaMinimal }],
-    contexts: [],
-    variables: {},
-  }
-  const out = await assemble(original, { agent: { ctx: {} } }, async () => original)
-  assert.equal(out, original, 'disabled mode returns the original assembly verbatim')
-  assert.equal(state.registered.length, 0)
+  const original = { sections: [{ name: 'deployment:persona-prefix', text: ANCHORS.personaMinimal }], contexts: [], variables: {} }
+  const out = await assemble(original, { agent: agents[0] }, async () => original)
+  assert.equal(out, original, 'no enabled session returns the original assembly verbatim')
+})
+
+test('turning a conversation on via a live config update installs its shadow', async () => {
+  const { ctx, state, agents } = fakeContext(['s1'])
+  const config = { enabledBySession: {} }
+  apply(ctx, config)
+  await settle()
+  assert.equal(agents[0].registered.length, 0)
+  config.enabledBySession = { s1: true }
+  state.listeners.get('loader/volatile-update')()
+  await settle()
+  assert.equal(agents[0].registered.length, 1)
+  config.enabledBySession = {}
+  state.listeners.get('loader/volatile-update')()
+  await settle()
+  assert.equal(agents[0].registered.length, 1, 'installed once; a later off never re-adds')
+  assert.equal(agents[0].disposed, 1, 'turning off disposes the shadow')
+  const assemble = state.listeners.get('system-prompt/assemble')
+  const original = { sections: [{ name: 'deployment:persona-prefix', text: ANCHORS.personaMinimal }], contexts: [], variables: {} }
+  const out = await assemble(original, { agent: agents[0] }, async () => original)
+  assert.equal(out, original, 'after turning off, the assembly is byte-identical')
 })

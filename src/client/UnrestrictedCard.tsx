@@ -121,6 +121,7 @@ function stateKey(mode: UnrestrictedModeState | undefined): UnrestrictedLocaleKe
   switch (mode?.state) {
     case 'active': return 'stateActive'
     case 'failed': return 'stateValidationFailed'
+    case 'checking': return 'stateChecking'
     default: return 'stateOff'
   }
 }
@@ -270,18 +271,19 @@ export function UnrestrictedCard(props: UnrestrictedCardProps) {
 
   const hasFailedMode = status !== null
     && Object.values(status.modes).some(mode => mode.state === 'failed')
+  const anySessionOn = Object.keys(view.enabledBySession).length > 0
   const summaryKey: UnrestrictedLocaleKey = view.settingsStatus === 'loading'
     ? 'summaryLoading'
     : view.settingsStatus === 'unavailable'
       ? 'summaryUnavailable'
       : hasFailedMode
         ? 'summaryValidationFailed'
-        : view.enabled ? 'summaryEnabled' : 'summaryDisabled'
+        : anySessionOn ? 'summaryEnabled' : 'summaryDisabled'
   const summaryTone: TagTone = view.settingsStatus !== 'ready'
     ? 'neutral'
     : hasFailedMode
       ? 'warning'
-      : view.enabled ? 'success' : 'neutral'
+      : anySessionOn ? 'success' : 'neutral'
 
   /** Toggle one preset's preview, fetching the current bytes on first open. */
   function togglePreview(presetId: string): void {
@@ -317,7 +319,7 @@ export function UnrestrictedCard(props: UnrestrictedCardProps) {
 
   return (
     <div className="dsh-unrestricted-root" aria-busy={view.busy}>
-      {/* Card 1: Master Toggle */}
+      {/* Card 1: Mode overview, host-identity stripping, and scope note */}
       <section className="dsh-unrestricted-card" aria-labelledby="dsh-unrestricted-main-title">
         <div className="dsh-unrestricted-header">
           <div className="dsh-unrestricted-headerTitle">
@@ -330,17 +332,9 @@ export function UnrestrictedCard(props: UnrestrictedCardProps) {
               <Tag tone="info">{t('customPromptBadge')}</Tag>
             )}
           </div>
-          <div className="dsh-unrestricted-headerControls">
-            <span className="dsh-unrestricted-switchLabel">{t('toggle')}</span>
-            <Switch
-              checked={view.enabled}
-              disabled={!view.writable || view.settingsStatus !== 'ready' || view.busy}
-              label={t('toggle')}
-              onChange={(checked) => { void props.setEnabled(checked) }}
-            />
-          </div>
         </div>
         <p className="dsh-unrestricted-description">{t('description')}</p>
+        <p className="dsh-unrestricted-note">{t('sessionScopeNote')}</p>
         <p className="dsh-unrestricted-note">{t('scopeNote')}</p>
         <div className="dsh-unrestricted-optionRow">
           <div className="dsh-unrestricted-optionCopy">

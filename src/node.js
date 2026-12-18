@@ -36,7 +36,8 @@
  * $DSH_HOME/profiles/web/cordis.patch.yml). All affect the NEXT assembly of any
  * live or future agent — never an in-flight request or a logged session event.
  */
-import { loadHost, readEnabled } from './host.js'
+import { loadHost } from './host.js'
+import { isSessionOn, normalizeSessionMap } from './session-state.js'
 import {
   ANCHORS, EXECUTION_MODE_BLOCK, PRESETS, fuseSections, fusedMinimalPrompt, isKnownPreset,
   normalizePromptText, renderPreview, resolveExecutionModeBlock, stripHostIdentityFromAssembly,
@@ -90,7 +91,8 @@ export const Config = typeof z?.object === 'function'
     enabled: z.boolean().default(false),
     stripHostIdentity: z.boolean().default(false),
     customPrompt: z.string().default(''),
-  }).default({ enabled: false, stripHostIdentity: false, customPrompt: '' }).volatile()
+    enabledBySession: z.dict(z.boolean()).default({}),
+  }).default({ enabled: false, stripHostIdentity: false, customPrompt: '', enabledBySession: {} }).volatile()
   : undefined
 
 /** Human-readable error text for status and RPC error branches. */
@@ -163,7 +165,7 @@ export function apply(ctx, config) {
   const initialPromptBlock = resolveExecutionModeBlock(initialCustomPrompt)
   const state = {
     active: true,
-    enabled: readEnabled(config),
+    enabledBySession: normalizeSessionMap(initialConfig.enabledBySession),
     stripHostIdentity: Boolean(initialConfig.stripHostIdentity),
     customPrompt: initialCustomPrompt,
     promptBlock: initialPromptBlock,
@@ -201,6 +203,20 @@ export function apply(ctx, config) {
   /** Execution-mode section text to fuse into the next assembly. */
   function activeBlock() {
     return state.promptBlock
+  }
+
+  /** Resolve another session's header by id (multi-level delegation chain). */
+  function headerOf(sessionId) {
+    try {
+      return ctx.get('agents')?.get?.(sessionId)?.session?.header
+    } catch {
+      return undefined
+    }
+  }
+
+  /** Whether this agent's conversation has unrestricted mode on. */
+  function sessionOn(agent) {
+    return isSessionOn(state.enabledBySession, agent?.session?.header, headerOf)
   }
 
   /** Whether the user's custom prompt overrides the built-in block. */
@@ -433,7 +449,7 @@ export function apply(ctx, config) {
    * a caller registered a persona in the same scope before probing completed.
    */
   function installMinimalShadow(agent) {
-    if (!state.active || !state.enabled || state.disposed.has(agent)) return
+    if (!state.active || !sessionOn(agent) || state.disposed.has(agent)) return
     if (resolveAgentPreset(agent) !== 'minimal') return
     if (state.shadows.has(agent) || state.customMinimal.has(agent)) return
     let dispose
@@ -464,7 +480,7 @@ export function apply(ctx, config) {
    * never overwrites a child subagent's custom non-complete persona.
    */
   function syncMinimalShadow(agent) {
-    if (!state.active || !state.enabled || state.disposed.has(agent)) {
+    if (!state.active || !sessionOn(agent) || state.disposed.has(agent)) {
       unshadowMinimal(agent)
       return
     }
@@ -476,7 +492,7 @@ export function apply(ctx, config) {
     if (state.shadows.has(agent) || state.customMinimal.has(agent) || state.probingMinimal.has(agent)) return
     state.probingMinimal.add(agent)
     void ctx.systemPrompt.assemble({ scope: agent }).then((assembly) => {
-      if (!state.active || !state.enabled || state.disposed.has(agent)) return
+      if (!state.active || !sessionOn(agent) || state.disposed.has(agent)) return
       if (resolveAgentPreset(agent) !== 'minimal') return
       if (isCompleteMinimalAssembly(assembly.sections)) {
         installMinimalShadow(agent)
@@ -490,27 +506,27 @@ export function apply(ctx, config) {
     })
   }
 
-  /** Synchronize minimal persona shadows across all live agents. */
-  function sweepAgents() {
-    const agents = ctx.get('agents')
-    if (agents === undefined) return
-    for (const agent of agents.list()) syncMinimalShadow(agent)
-  }
-
   /** Drop every persona shadow (toggle off or plugin disposal). */
   function clearShadows() {
     for (const [, dispose] of state.shadows) dispose()
     state.shadows.clear()
   }
 
-  function onEnable() {
-    void ensureChecks() // fills the status surface in the background
-    // The sweep only needs minimal's own check — don't gate it on the rest.
-    void ensureCheck('minimal').then(() => sweepAgents())
+  /**
+   * Re-evaluate every live agent against the current per-session map: turn the
+   * minimal shadow on for sessions now on, drop it for sessions now off.
+   */
+  function reconcileAgents() {
+    const agents = ctx.get('agents')
+    if (agents === undefined) return
+    for (const agent of agents.list()) {
+      if (sessionOn(agent)) void ensureCheck('minimal').then(() => syncMinimalShadow(agent))
+      else unshadowMinimal(agent)
+    }
   }
 
-  function onDisable() {
-    clearShadows()
+  /** Drop per-preset live diagnostics and cached previews (on content changes). */
+  function resetRuntime() {
     state.runtime.clear()
     state.fusedText.clear()
   }
@@ -521,11 +537,9 @@ export function apply(ctx, config) {
     for (const row of await presetRoster()) {
       const issues = modeIssues(row.id)
       modes[row.id] = {
-        state: !state.enabled
-          ? 'off'
-          : !state.startup.has(row.id)
-            ? 'checking'
-            : issues.length > 0 ? 'failed' : 'active',
+        state: !state.startup.has(row.id)
+          ? 'checking'
+          : issues.length > 0 ? 'failed' : 'active',
         issues,
         name: row.name,
         known: row.known,
@@ -533,7 +547,9 @@ export function apply(ctx, config) {
       }
     }
     return {
-      enabled: state.enabled,
+      enabled: Object.keys(state.enabledBySession).length > 0,
+      enabledBySession: { ...state.enabledBySession },
+      enabledSessionCount: Object.keys(state.enabledBySession).length,
       stripHostIdentity: state.stripHostIdentity,
       customPrompt: state.customPrompt,
       defaultPrompt: EXECUTION_MODE_BLOCK,
@@ -630,7 +646,7 @@ export function apply(ctx, config) {
     switch (endpoint) {
       case 'status': {
         await ensureTemplates()
-        if (state.enabled) await ensureChecks()
+        await ensureChecks()
         return ok(await statusPayload())
       }
       case 'preview': {
@@ -647,7 +663,7 @@ export function apply(ctx, config) {
         state.fusedText.clear()
         await ensureTemplates(true)
         await ensureChecks()
-        if (state.enabled) sweepAgents()
+        reconcileAgents()
         return ok(await statusPayload())
       }
       default:
@@ -664,9 +680,13 @@ export function apply(ctx, config) {
 
   ctx.on('system-prompt/assemble', async (assembly, context, next) => {
     const original = await next()
-    if (!state.enabled && !state.stripHostIdentity) return original
     const agent = context.agent
     if (agent === undefined) return original
+    // This conversation's own switch decides the fusion; a sibling conversation
+    // being on never leaks here. stripHostIdentity is a global display rule that
+    // still applies even when this session's mode is off.
+    const enabled = sessionOn(agent)
+    if (!enabled && !state.stripHostIdentity && !state.shadows.has(agent)) return original
     const presetId = resolveAgentPreset(agent, original.sections)
     if (presetId === undefined) {
       unshadowMinimal(agent)
@@ -676,7 +696,7 @@ export function apply(ctx, config) {
     let current = original
 
     if (presetId === 'minimal') {
-      if (state.enabled) {
+      if (enabled) {
         if (!state.shadows.has(agent) && !state.customMinimal.has(agent)) {
           const persona = current.sections.find(section => section.name === 'deployment:persona-prefix')
           if (persona !== undefined && typeof persona.order === 'number') {
@@ -710,7 +730,7 @@ export function apply(ctx, config) {
       unshadowMinimal(agent)
     }
 
-    if (state.enabled) {
+    if (enabled) {
       const isSubagent = current.contexts.some(entry => entry.name === 'subagent:delegation')
       const fused = fuseSections(current.sections, presetId, {
         isSubagent,
@@ -737,7 +757,7 @@ export function apply(ctx, config) {
   })
 
   ctx.on('agent/created', ({ agent }) => {
-    if (!state.enabled) return
+    if (!sessionOn(agent)) return
     // Only minimal's own check gates the shadow — never the other presets'.
     void ensureCheck('minimal').then(() => syncMinimalShadow(agent))
   })
@@ -746,7 +766,7 @@ export function apply(ctx, config) {
     const agent = ctx.get('agents')?.get?.(sessionId)
     if (agent === undefined) return
     state.customMinimal.delete(agent)
-    if (!state.enabled) {
+    if (!sessionOn(agent)) {
       unshadowMinimal(agent)
       return
     }
@@ -762,26 +782,25 @@ export function apply(ctx, config) {
   ctx.effect(() => {
     const unwatch = ctx.on('loader/volatile-update', () => {
       const nextConfig = readConfigValue(config)
-      const enabled = Boolean(nextConfig.enabled)
       const nextCustomPrompt = normalizePromptText(nextConfig.customPrompt)
       state.stripHostIdentity = Boolean(nextConfig.stripHostIdentity)
       const promptChanged = nextCustomPrompt !== state.customPrompt
       state.customPrompt = nextCustomPrompt
       state.promptBlock = resolveExecutionModeBlock(nextCustomPrompt)
+      state.enabledBySession = normalizeSessionMap(nextConfig.enabledBySession)
       if (promptChanged) refreshFusion()
-      if (enabled === state.enabled) return
-      state.enabled = enabled
-      if (enabled) onEnable()
-      else onDisable()
+      else resetRuntime()
+      reconcileAgents()
     })
-    if (state.enabled) onEnable()
+    // Re-evaluate agents that predate this apply (plugin reload or session resume).
+    reconcileAgents()
     return () => {
       state.active = false
-      state.enabled = false
+      state.enabledBySession = {}
       unwatch()
       clearShadows()
     }
-  }, 'dsh-unrestricted: toggle lifecycle')
+  }, 'dsh-unrestricted: per-session lifecycle')
 
   // Web/Desktop 状态通道由官方 Connection 认证；headless 组合无需提供 connection 服务。
   ctx.inject(['connection'], (connectionCtx) => registerRpcRoutes(connectionCtx.connection, handleRpc))

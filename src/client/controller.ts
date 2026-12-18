@@ -1,6 +1,7 @@
 /**
- * Browser-half controller for the unrestricted card: binds the `unrestricted`
- * settings namespace (the toggle) and reads per-preset state and previews.
+ * Browser-half controller for the unrestricted view: binds the `unrestricted`
+ * settings namespace (per-conversation map + rule text) and reads per-preset
+ * state and previews.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
@@ -11,9 +12,10 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 
 /** The toggle section stored in the `unrestricted` settings namespace. */
 export interface UnrestrictedSettings {
-  enabled?: boolean
   stripHostIdentity?: boolean
   customPrompt?: string
+  /** Per-conversation on/off; an id present with true means that session fuses. */
+  enabledBySession?: Record<string, boolean>
 }
 
 /** One editable execution-prompt template (index 0 built-in, rest are files). */
@@ -41,6 +43,10 @@ export interface UnrestrictedModeState {
 /** Host status endpoint payload. */
 export interface UnrestrictedStatus {
   enabled: boolean
+  /** Per-conversation map echoed by the host (informational). */
+  enabledBySession?: Record<string, boolean>
+  /** How many conversations currently have the mode on. */
+  enabledSessionCount?: number
   stripHostIdentity?: boolean
   /** Persisted custom execution-mode prompt override, empty when using built-in default. */
   customPrompt?: string
@@ -85,8 +91,8 @@ export interface UnrestrictedPreviewEntry {
 
 /** Full view snapshot the card subscribes to. */
 export interface UnrestrictedViewSnapshot {
-  /** Persisted toggle; false until the settings scope first syncs. */
-  enabled: boolean
+  /** Per-conversation enable map (only true entries). */
+  enabledBySession: Record<string, boolean>
   /** Persisted host-brand stripping toggle; false until synced. */
   stripHostIdentity: boolean
   /** Persisted custom prompt override (LF-normalized); empty when using built-in default. */
@@ -124,8 +130,10 @@ export interface UnrestrictedCardInjected {
     /** Reactive card view. */
     view: UnrestrictedViewSource
   }
-  /** Persist the toggle. */
-  setEnabled: (enabled: boolean) => Promise<void>
+  /** Turn unrestricted mode on/off for one conversation. */
+  setSessionEnabled: (sessionId: string, enabled: boolean) => Promise<void>
+  /** Flip one conversation's switch. */
+  toggleSession: (sessionId: string) => void
   /** Persist whether host identity branding is stripped from prompts. */
   setStripHostIdentity: (strip: boolean) => Promise<void>
   /** Persist a user-edited execution-mode prompt (clears override when equal to default). */
@@ -138,8 +146,6 @@ export interface UnrestrictedCardInjected {
   refresh: () => Promise<void>
   /** Fetch the exact fused prompt this preset would deploy. */
   loadPreview: (presetId: string) => Promise<void>
-  /** Flip the persisted toggle (used by the input-dock chip). */
-  toggle: () => void
 }
 
 const RPC_CHANNEL = '/api'
@@ -149,6 +155,20 @@ const SETTINGS_NS = 'unrestricted'
 /** Normalize line endings so YAML/browser values compare identically across OSes. */
 function normalizePromptText(value: unknown): string {
   return typeof value === 'string' ? value.replace(/\r\n?/g, '\n') : ''
+}
+
+/**
+ * Sanitize the per-conversation map the same way the host kernel does: keep
+ * only own entries valued exactly true. The authoritative decision logic lives
+ * in src/session-state.js; the browser only edits this small map.
+ */
+function normalizeEnabledBySession(value: unknown): Record<string, boolean> {
+  const out: Record<string, boolean> = {}
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return out
+  for (const key of Object.keys(value as Record<string, unknown>)) {
+    if (key !== '' && (value as Record<string, unknown>)[key] === true) out[key] = true
+  }
+  return out
 }
 
 /** Human-readable error text for the banner. */
@@ -166,7 +186,7 @@ export function createUnrestrictedController(ctx: Context) {
   const settings = ctx.configForms.get<UnrestrictedSettings>(SETTINGS_NS)
 
   let snapshot: UnrestrictedViewSnapshot = {
-    enabled: false,
+    enabledBySession: {},
     stripHostIdentity: false,
     customPrompt: '',
     defaultPrompt: '',
@@ -192,20 +212,19 @@ export function createUnrestrictedController(ctx: Context) {
 
   function publish(): void {
     const settingsSnapshot = settings.getSnapshot()
-    const enabled = settingsSnapshot.value?.enabled === true
+    const enabledBySession = normalizeEnabledBySession(settingsSnapshot.value?.enabledBySession)
     const stripHostIdentity = settingsSnapshot.value?.stripHostIdentity === true
     const customPrompt = normalizePromptText(settingsSnapshot.value?.customPrompt)
     const defaultPrompt = normalizePromptText(snapshot.status?.defaultPrompt)
     const isCustomPrompt = customPrompt.trim() !== '' && (defaultPrompt === '' || customPrompt !== defaultPrompt)
     if (
-      enabled !== snapshot.enabled
-      || stripHostIdentity !== snapshot.stripHostIdentity
+      stripHostIdentity !== snapshot.stripHostIdentity
       || customPrompt !== snapshot.customPrompt
     ) {
       invalidatePreviews()
     }
     snapshot = {
-      enabled,
+      enabledBySession,
       stripHostIdentity,
       customPrompt,
       defaultPrompt,
@@ -303,10 +322,6 @@ export function createUnrestrictedController(ctx: Context) {
     return accepted
   }
 
-  async function setEnabled(enabled: boolean): Promise<void> {
-    await updateSetting('enabled', enabled)
-  }
-
   async function setStripHostIdentity(strip: boolean): Promise<void> {
     await updateSetting('stripHostIdentity', strip)
   }
@@ -326,6 +341,44 @@ export function createUnrestrictedController(ctx: Context) {
 
   function recheck(): Promise<void> {
     return readStatus('recheck', true)
+  }
+
+  /**
+   * Turn unrestricted mode on/off for one conversation. Writes the whole
+   * per-conversation map (the settings scope stores one field); the settings
+   * subscription republishes, so the chip and the host both see the change.
+   */
+  async function setSessionEnabled(sessionId: string, on: boolean): Promise<void> {
+    if (typeof sessionId !== 'string' || sessionId === '') return
+    await whileBusy(async () => {
+      try {
+        const current = { ...(settings.getSnapshot().value?.enabledBySession ?? {}) }
+        if (on) current[sessionId] = true
+        else delete current[sessionId]
+        await settings.set('enabledBySession', current)
+      } catch (error) {
+        snapshot = { ...snapshot, message: messageOf(error) }
+      }
+    })
+  }
+
+  /** Flip one conversation's switch from its current published state. */
+  function toggleSession(sessionId: string): void {
+    void setSessionEnabled(sessionId, snapshot.enabledBySession[sessionId] !== true)
+  }
+
+  /** Best-effort: drop a deleted conversation's entry so it never resurfaces. */
+  async function forgetSession(sessionId: string): Promise<void> {
+    if (typeof sessionId !== 'string' || sessionId === '') return
+    const value = settings.getSnapshot().value?.enabledBySession
+    if (value === undefined || value[sessionId] !== true) return
+    try {
+      const next = { ...value }
+      delete next[sessionId]
+      await settings.set('enabledBySession', next)
+    } catch {
+      // A prune is best-effort; an id for a deleted conversation is inert anyway.
+    }
   }
 
   /**
@@ -374,22 +427,27 @@ export function createUnrestrictedController(ctx: Context) {
     }),
     'dsh-unrestricted: settings invalidations',
   )
+  ctx.effect(
+    () => (ctx.remote.$on as unknown as (event: string, listener: (sessionId?: string) => void) => () => void)(
+      'api-session/removed',
+      (sessionId) => { void forgetSession(sessionId ?? '') },
+    ),
+    'dsh-unrestricted: prune removed sessions',
+  )
 
   publish()
   void refresh()
   return {
     face: (): UnrestrictedCardInjected => ({
       hooks: { view },
-      setEnabled,
       setStripHostIdentity,
       setCustomPrompt,
       resetCustomPrompt,
       recheck,
       refresh: () => refresh(true),
       loadPreview,
-      toggle: () => {
-        void setEnabled(!snapshot.enabled)
-      },
+      setSessionEnabled,
+      toggleSession,
     }),
   }
 }
