@@ -44,6 +44,8 @@ last_reviewed: 2026-10-18
 | TC-R24 | 规则文本 | 高风险操作的程序化指引保持技术细节、不降级 | I7 | 机检 |
 | TC-R25 | 规则文本 | 与 PTC、Plan、结构化子代理、沙箱机制协调而不冲突 | 非功能红线 7 | 机检 |
 | TC-R26 | chat 预设 | Chat 作为 complete-persona 预设被融合，旧宿主未注册时优雅隐藏并拒绝预览 | I4、I7 | 机检 |
+| TC-R27 | CompletePersonaShadow 句柄 | 暴露 `setTextTransform`；transform 只改 fused text，清除后恢复；agent 销毁后句柄消失 | I4、非功能红线 7 | 机检 |
+| TC-R28 | CompletePersonaShadow 所有权 | 注册前调用 `Symbol.for('adg.complete-persona.owner')` 的 `release()`，让 harness 静态影子先让位 | I4、非功能红线 7 | 机检 |
 | TC-C01 | PreviewEntry | 刷新或重检后，迟到的旧预览不能覆盖已显示的新正文 | I8 | 机检 |
 | TC-C02 | PreviewEntry | 失效预览的迟到错误不影响新请求；不同预设分别接收自己的结果 | I8 | 机检 |
 | TC-C03 | PresetModeState | 配置事件与手动刷新重叠时保留新状态，所有请求结束后才解除忙碌 | I3（忙碌态） | 机检 |

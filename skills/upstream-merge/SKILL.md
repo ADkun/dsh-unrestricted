@@ -1,6 +1,6 @@
 ---
 name: upstream-merge
-description: 上游仓库发布新版本后的功能重实现流程：只把值得的功能按本 fork 架构重写进来，禁止直接 git merge 上游分支；去指纹功能不归本仓库。
+description: 上游仓库发布新版本后的功能重实现流程：只把值得的功能按本 fork 架构重写进来，禁止直接 git merge 上游分支；遇到指纹相关更新先询问用户是否重实现到 harness-identity。
 ---
 
 # 把上游功能重实现进自有 fork
@@ -16,7 +16,7 @@ description: 上游仓库发布新版本后的功能重实现流程：只把值�
 ## 硬规则
 
 1. **禁止 `git merge origin/master` 或任何上游分支。** 本仓库的合入含义是“读上游 diff，按功能在自己的架构上重实现”。
-2. **去指纹不归本仓库。** 品牌抹除、身份段删除、`stripHostIdentity` 配置与 UI 统一由 `dsh-adg-ptc` 的 harness-identity 负责。
+2. **上游指纹更新先问用户。** 品牌抹除、身份段删除、`stripHostIdentity` 配置与 UI 归 `dsh-adg-ptc` 的 harness-identity；遇到上游指纹/去指纹更新先询问用户是否重实现到那里，未获确认前不自动合入或排除。
 3. **fork 架构优先。** 逐会话开关、`GENERIC_RULE`、模板编辑器、任意预设与输入框 chip 不能被上游结构覆盖。
 4. **生成物不手改。** `lib/client.js` 与 `.map` 只由 `pnpm build` 产出。
 5. **身份字段和 fork 独有文案逐字保留。**
@@ -30,7 +30,7 @@ description: 上游仓库发布新版本后的功能重实现流程：只把值�
 
 ## 阶段 1 · 功能拆解
 
-把上游 diff 按功能拆开，不按文件整体取舍。每项功能写清：用户价值、是否去指纹、落点文件、验证用例。去指纹项直接排除并登记归属。
+把上游 diff 按功能拆开，不按文件整体取舍。每项功能写清：用户价值、是否涉及指纹、落点文件、验证用例。指纹项先报告并询问用户是否重实现到 harness-identity；未获确认前既不直接排除也不在本仓库实现。
 
 ## 阶段 2 · 建重实现分支
 
@@ -47,7 +47,7 @@ git switch -c sync/upstream-v<上游版本> master
 | 融合逻辑、锚点、装配瀑布 | 上游提供意图，fork 架构赢 | 用 fork 的配置、会话与泛化规则重写 |
 | 完整人设预设（minimal / chat） | 上游提供机制，fork 提供会话条件 | shadow 条件接 `sessionOn(agent)` |
 | UI / 控制器 | fork 架构赢 | 只补必要新行与新文案，不改共享控制器语义 |
-| 去指纹 | 不归本仓库 | 排除；交给 harness-identity |
+| 指纹/去指纹 | 先问用户 | 报告该更新并询问是否重实现到 harness-identity；未确认前不自动合入或排除 |
 | 版本、身份字段、README 独有段 | fork 赢 | 保持 `ADkun/dsh-unrestricted` 与独有条目 |
 
 ## 阶段 4 · 重建产物
@@ -85,7 +85,7 @@ git revert -m 1 <合并提交或同步 tag>
 ## 不做
 
 - 不向上游提 PR、推送或合并上游分支；
-- 不在本仓库实现或移植去指纹；
+- 不在本仓库实现或移植指纹/去指纹功能，未获用户确认前不处置上游指纹项；
 - 不 rebase / force-push 发布线；
 - 不改测试断言迁就重实现结果；
 - 不手改生成物。

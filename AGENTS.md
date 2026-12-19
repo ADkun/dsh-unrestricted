@@ -16,7 +16,7 @@ DeepSeek Harness 的「破限模式」插件：一个开关，把执行规则融
 
 | 目的 | 命令 | 期望结果 |
 | --- | --- | --- |
-| 运行单元测试 | `pnpm test` | `pass 80` / `fail 0` |
+| 运行单元测试 | `pnpm test` | `pass 82` / `fail 0` |
 | 构建客户端产物 | `pnpm build` | 生成 `lib/client.js` 与 `lib/client.js.map`，无报错 |
 | 类型检查 | `pnpm typecheck` | 0 错（v0.5.0 起基线已清零） |
 | 重抓提示词夹具 | `node tools/dump-prompts.mjs --repo <DSH 源码树> --out tests/fixtures` | 重写 `tests/fixtures/*` |
@@ -39,8 +39,9 @@ DeepSeek Harness 的「破限模式」插件：一个开关，把执行规则融
 6. **fork 独有文案逐字保留**：三份 README 的「任意其他预设 / Any Other Preset / その他の任意プリセット」条目必须逐字保留。
 7. **每次同步必须打 tag** `vX.Y.Z-fork-sync`，否则回滚与审计失去锚点。
 8. **规则只约束内容**：`src/rules.js` 的融合块不得改写工具调用、参数结构、沙箱机制与 PTC 程序形状。
-9. **去指纹不归本仓库**：品牌抹除与身份段删除交给 `dsh-adg-ptc` 的 harness-identity；unrestricted 只做破限融合。
-10. **开关默认关闭**：`cordis.patch.yml` 插入行不带 `config.enabled: true`，安装后不自动生效。
+9. **上游指纹更新先问用户**：品牌抹除与身份段删除归 `dsh-adg-ptc` 的 harness-identity；遇到上游指纹/去指纹更新必须先询问用户是否重实现到 harness-identity，未获确认前不自动合入或排除。
+10. **complete persona 只有一个写者**：本插件注册唯一的 fused complete shadow，并通过 `Symbol.for('adg.complete-persona.transform')` 暴露 `setTextTransform`；抹词规则只在 harness-identity 实现，本插件不复制去指纹词表。transform 只在渲染最终 fused text 时调用，shadow 释放/预设切换/agent 销毁时删除句柄。
+11. **开关默认关闭**：`cordis.patch.yml` 插入行不带 `config.enabled: true`，安装后不自动生效。
 
 ## Project Map
 
@@ -72,7 +73,7 @@ DeepSeek Harness 的「破限模式」插件：一个开关，把执行规则融
 
 | 检查项 | 载体 | 期望结果 |
 | --- | --- | --- |
-| 规则与契约测试 | 机检 | `pnpm test` 退出码 0，`pass 80 fail 0` |
+| 规则与契约测试 | 机检 | `pnpm test` 退出码 0，`pass 82 fail 0` |
 | 类型不回归 | 机检 | `pnpm typecheck` 退出码 0（0 错） |
 | 产物可构建 | 机检 | `pnpm build` 退出码 0，`lib/client.js` 更新 |
 | 融合不越界 | 评 | 对照 [design.md](docs/design.md) 非功能红线逐条核对 |

@@ -75,6 +75,16 @@ const renderPrompt = systemPromptModule?.renderPrompt ?? fallbackRender
 /** Cordis plugin name used by Loader diagnostics. */
 export const name = 'dsh-unrestricted'
 
+/**
+ * Cross-plugin handle for the one complete persona section registered in an agent scope.
+ * dsh-unrestricted owns the fused text; other plugins (harness-identity) may transform
+ * that text in place without importing host packages or registering a second section.
+ */
+export const COMPLETE_PERSONA_TRANSFORM_KEY = Symbol.for('adg.complete-persona.transform')
+
+/** Marker written by a foreign complete-persona owner (harness-identity) so this plugin can ask it to vacate. */
+export const COMPLETE_PERSONA_OWNER_KEY = Symbol.for('adg.complete-persona.owner')
+
 /** Current plugin package version. */
 export const PLUGIN_VERSION = '0.6.0'
 
@@ -183,6 +193,8 @@ export function apply(ctx, config) {
     shadows: new Map(),
     /** Agent -> original complete persona text captured from a read-only probe. */
     completeBasePersona: new WeakMap(),
+    /** Agent -> optional transform applied to the fused complete persona text. */
+    completeTransforms: new WeakMap(),
     /** Agents whose persona was registered by the caller, not the host preset. */
     customComplete: new WeakSet(),
     /** Agents currently being probed for complete-section ownership. */
@@ -393,7 +405,35 @@ export function apply(ctx, config) {
     const entry = state.shadows.get(agent)
     if (entry === undefined) return
     state.shadows.delete(agent)
+    removeCompleteHandle(agent)
     entry.dispose()
+  }
+
+  /** Expose the transform hook only while this plugin owns the agent's complete shadow. */
+  function installCompleteHandle(agent) {
+    if (agent === undefined) return
+    const handle = {
+      setTextTransform(transform) {
+        if (transform !== undefined && typeof transform !== 'function') return false
+        if (transform === undefined) state.completeTransforms.delete(agent)
+        else state.completeTransforms.set(agent, transform)
+        return true
+      },
+    }
+    try {
+      Object.defineProperty(agent, COMPLETE_PERSONA_TRANSFORM_KEY, {
+        value: handle, configurable: true, enumerable: false, writable: false,
+      })
+    } catch {
+      // Frozen agent: skip the contract; the fused shadow still works.
+    }
+  }
+
+  /** Remove the transform hook when the shadow is disposed or ownership changes. */
+  function removeCompleteHandle(agent) {
+    if (agent === undefined) return
+    state.completeTransforms.delete(agent)
+    try { delete agent[COMPLETE_PERSONA_TRANSFORM_KEY] } catch { /* already gone */ }
   }
 
   /** Resolve the composed preset id for a live agent, or infer `ptc`/`standard`
@@ -431,10 +471,16 @@ export function apply(ctx, config) {
     return sections.length === 1
   }
 
-  /** Install the fused complete persona in the agent scope. */
-  function installCompleteShadow(agent, presetId) {
+  /** Install the fused complete persona in the agent scope, asking a foreign owner to vacate first. */
+  async function installCompleteShadow(agent, presetId) {
     if (!state.active || !sessionOn(agent) || state.disposed.has(agent)) return
     if (!isCompletePreset(presetId) || resolveAgentPreset(agent) !== presetId) return
+    if (state.shadows.has(agent) || state.customComplete.has(agent)) return
+    const foreignOwner = agent?.[COMPLETE_PERSONA_OWNER_KEY]
+    if (typeof foreignOwner?.release === 'function') {
+      try { await foreignOwner.release() } catch { /* owner already gone; continue with host checks */ }
+    }
+    if (!state.active || !sessionOn(agent) || state.disposed.has(agent)) return
     if (state.shadows.has(agent) || state.customComplete.has(agent)) return
     const basePersona = resolveBaseCompletePersona(agent, presetId)
     let dispose
@@ -444,15 +490,27 @@ export function apply(ctx, config) {
         order: 0,
         complete: true,
         interpolate: false,
-        text: (context) => hasStructuredOutputTool(context?.agent)
-          ? fusedCompletePrompt(basePersona, ANCHORS.structuredOutputFull, activeBlock())
-          : fusedCompletePrompt(basePersona, '', activeBlock()),
+        text: (context) => {
+          const fused = hasStructuredOutputTool(context?.agent)
+            ? fusedCompletePrompt(basePersona, ANCHORS.structuredOutputFull, activeBlock())
+            : fusedCompletePrompt(basePersona, '', activeBlock())
+          const transform = state.completeTransforms.get(agent)
+          if (typeof transform !== 'function') return fused
+          try {
+            const transformed = transform(fused)
+            return typeof transformed === 'string' ? transformed : fused
+          } catch {
+            return fused
+          }
+        },
       })
     } catch (error) {
       if (messageOf(error) !== 'prompt section "deployment:persona-prefix" is already registered in this scope') throw error
       state.customComplete.add(agent)
+      removeCompleteHandle(agent)
       return
     }
+    installCompleteHandle(agent)
     state.shadows.set(agent, { presetId, dispose })
   }
 
@@ -476,18 +534,30 @@ export function apply(ctx, config) {
     }
     if (state.customComplete.has(agent) || state.probingComplete.has(agent)) return
     state.probingComplete.add(agent)
-    void ctx.systemPrompt.assemble({ scope: agent }).then((assembly) => {
-      if (!state.active || !sessionOn(agent) || state.disposed.has(agent)) return
-      if (resolveAgentPreset(agent) !== presetId) return
+    // 先挂句柄再异步探测：即使 harness-identity 的 listener 先注册，它也能看到所有权并让出 shadow。
+    installCompleteHandle(agent)
+    void ctx.systemPrompt.assemble({ scope: agent }).then(async (assembly) => {
+      if (!state.active || !sessionOn(agent) || state.disposed.has(agent)) {
+        removeCompleteHandle(agent)
+        return
+      }
+      if (resolveAgentPreset(agent) !== presetId) {
+        removeCompleteHandle(agent)
+        return
+      }
       if (isCompletePresetAssembly(assembly.sections)) {
         const persona = assembly.sections.find(section => section.name === 'deployment:persona-prefix')
         if (typeof persona?.text === 'string' && persona.text.trim() !== '') {
           state.completeBasePersona.set(agent, persona.text)
         }
         installCompleteShadow(agent, presetId)
-      } else state.customComplete.add(agent)
+      } else {
+        state.customComplete.add(agent)
+        removeCompleteHandle(agent)
+      }
     }).catch(() => {
       // Agent or scope disposed while probing; ignore transient error.
+      removeCompleteHandle(agent)
     }).finally(() => {
       state.probingComplete.delete(agent)
     })
@@ -495,7 +565,10 @@ export function apply(ctx, config) {
 
   /** Drop every persona shadow (toggle off or plugin disposal). */
   function clearShadows() {
-    for (const [, entry] of state.shadows) entry.dispose()
+    for (const [agent, entry] of state.shadows) {
+      removeCompleteHandle(agent)
+      entry.dispose()
+    }
     state.shadows.clear()
   }
 
@@ -757,7 +830,7 @@ export function apply(ctx, config) {
   ctx.on('agent/created', ({ agent }) => {
     if (!sessionOn(agent)) return
     syncCompleteShadow(agent)
-  })
+  }, { global: true })
 
   ctx.on('agent-preset/selected', (sessionId) => {
     const agent = ctx.get('agents')?.get?.(sessionId)
@@ -767,14 +840,15 @@ export function apply(ctx, config) {
     unshadowComplete(agent)
     if (!sessionOn(agent)) return
     syncCompleteShadow(agent)
-  })
+  }, { global: true })
 
   ctx.on('agent/disposed', ({ agent }) => {
     state.disposed.add(agent)
     state.customComplete.delete(agent)
     state.completeBasePersona.delete(agent)
     unshadowComplete(agent)
-  })
+    removeCompleteHandle(agent)
+  }, { global: true })
 
   ctx.effect(() => {
     const unwatch = ctx.on('loader/volatile-update', () => {

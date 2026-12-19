@@ -6,7 +6,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { ANCHORS } from '../src/rules.js'
-import { apply, name, PLUGIN_VERSION } from '../src/node.js'
+import { apply, name, PLUGIN_VERSION, COMPLETE_PERSONA_TRANSFORM_KEY, COMPLETE_PERSONA_OWNER_KEY } from '../src/node.js'
 
 /** Build a fake plugin context with N sessions the plugin can see. */
 function fakeContext(sessionIds = ['s1'], presetId = 'minimal', presetIds = [presetId]) {
@@ -128,6 +128,39 @@ test('chat complete persona is shadowed only for its enabled session', async () 
   apply(offCtx.ctx, offConfig)
   await settle()
   assert.equal(offCtx.agents[0].registered.length, 0, 'disabled chat session receives no shadow')
+})
+
+test('complete persona shadow exposes a transform handle without owning debranding rules', async () => {
+  const { ctx, state, agents } = fakeContext(['on'], 'chat')
+  apply(ctx, { enabledBySession: { on: true } })
+  await settle()
+  const agent = agents[0]
+  const handle = agent[COMPLETE_PERSONA_TRANSFORM_KEY]
+  assert.ok(handle, 'enabled complete shadow exposes the shared transform handle')
+  const raw = agent.registered[0].text()
+  assert.match(raw, /DeepSeek|深度求索/)
+  assert.equal(handle.setTextTransform((text) => text.replaceAll('DeepSeek', 'AI')), true)
+  assert.equal(agent.registered[0].text(), raw.replaceAll('DeepSeek', 'AI'))
+  assert.equal(handle.setTextTransform('not a function'), false)
+  handle.setTextTransform(undefined)
+  assert.equal(agent.registered[0].text(), raw, 'clearing the transform restores the fused text')
+  state.listeners.get('loader/volatile-update')()
+  // The config object is immutable in fakeContext; dispose via the agent-disposed listener instead.
+  state.listeners.get('agent/disposed')({ agent })
+  assert.equal(agent[COMPLETE_PERSONA_TRANSFORM_KEY], undefined, 'disposal removes the handle')
+})
+
+test('complete persona shadow asks a foreign owner to vacate before registering', async () => {
+  const { ctx, agents } = fakeContext(['on'], 'chat')
+  const agent = agents[0]
+  let released = 0
+  Object.defineProperty(agent, COMPLETE_PERSONA_OWNER_KEY, {
+    value: { release() { released += 1 } }, configurable: true,
+  })
+  apply(ctx, { enabledBySession: { on: true } })
+  await settle()
+  assert.equal(released, 1, 'foreign owner is released before section()')
+  assert.equal(agent.registered.length, 1, 'fused shadow registers after vacate')
 })
 
 test('old host without chat hides chat in status and refuses its preview', async () => {

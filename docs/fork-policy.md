@@ -46,7 +46,7 @@ last_reviewed: 2026-12-18
 
 流程见 [功能重实现技能](../skills/upstream-merge/SKILL.md)；本文件只定边界，不重复操作步骤。
 
-1. 读上游 diff，按用户价值拆成功能项；去指纹项排除，归 `dsh-adg-ptc` 的 harness-identity。
+1. 读上游 diff，按用户价值拆成功能项；指纹/去指纹项先询问用户是否重实现到 `dsh-adg-ptc` 的 harness-identity；未获确认前不自动合入。
 2. 在 `sync/upstream-vX.Y.Z` 分支上按 fork 架构重写：逐会话开关、任意预设、模板编辑器和输入框 chip 保持原语义。
 3. 不执行 `git merge` 上游分支；最终只把自有功能分支 `--no-ff` 合回 `master`。
 4. 跑完整验证链，核对身份字段与 fork 独有文案，打 `vX.Y.Z-fork-sync` tag。

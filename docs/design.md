@@ -91,6 +91,11 @@ complete-persona 预设（`minimal` / `chat`）的唯一覆盖手段：在 agent
   - I5: 注册抛出的错误信息恰为
     `prompt section "deployment:persona-prefix" is already registered in this scope`
     时，必须转入 `customComplete` 路径而不是向上抛错；其他错误必须继续上抛。
+- 跨插件所有权仲裁：`syncCompleteShadow` 在异步探测前先挂 provisional 句柄；若 `Symbol.for('adg.complete-persona.owner')` 上有对端 `release()`（用户后开本插件开关），先让它释放静态影子再注册。transform 句柄 `Symbol.for('adg.complete-persona.transform')` 暴露
+  `setTextTransform(fn | undefined)`。本插件只负责在渲染最终 fused text 时调用它，
+  **不实现抹词规则**；harness-identity 拥有唯一 scrub 实现，命中同一 complete 段时写入 transform。
+  shadow 释放、预设切换或 agent 销毁时句柄必须删除；transform 抛错或返回非字符串时回退未变换文本。
+  这条契约保证同 scope 只有一个 complete section，破限融合与去指纹同时生效。
 
 ### FusionResult（不可变值对象）
 
