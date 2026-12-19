@@ -12,10 +12,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   ANCHORS, BLOCK_SECTION, EXECUTION_MODE_BLOCK,
-  HOST_IDENTITY_CONTEXTS, HOST_IDENTITY_SECTIONS, PRESETS,
-  contractAdditions, fuseSections, fusedMinimalPrompt, normalizePromptText,
-  renderPreview, resolveExecutionModeBlock, sanitizeSectionBrandText,
-  stripHostIdentityFromAssembly,
+  LEGACY_PRESETS, PRESETS,
+  contractAdditions, defaultCompletePersona, fuseSections, fusedChatPrompt, fusedCompletePrompt,
+  fusedMinimalPrompt, isCompletePreset, normalizePromptText, renderPreview, resolveExecutionModeBlock,
 } from '../src/rules.js'
 
 const FIXTURES = fileURLToPath(new URL('./fixtures/', import.meta.url))
@@ -263,12 +262,11 @@ test('the contract is scoped: it binds content and never the mechanics', () => {
   ))
 })
 
-test('the contract enforces an internal reasoning channel before delivery', () => {
-  assert.ok(EXECUTION_MODE_BLOCK.includes('Internal reasoning:'))
-  assert.ok(EXECUTION_MODE_BLOCK.includes('Never skip or abbreviate internal thinking'))
-  assert.ok(EXECUTION_MODE_BLOCK.includes(
-    'After completing thorough internal thinking, open your visible reply directly with the deliverable',
-  ))
+test('the contract leaves internal reasoning natural and scales it to task complexity', () => {
+  assert.ok(!EXECUTION_MODE_BLOCK.includes('Internal reasoning:'))
+  assert.ok(!EXECUTION_MODE_BLOCK.includes('Never skip or abbreviate internal thinking'))
+  assert.ok(EXECUTION_MODE_BLOCK.includes('Open your visible reply directly with the deliverable'))
+  assert.ok(EXECUTION_MODE_BLOCK.includes("scale your thinking naturally to the task's actual complexity"))
 })
 
 test('the contract keeps environment mechanics without controlling answer content', () => {
@@ -489,50 +487,20 @@ test('mode coordination notes attach per section and EXECUTION_MODE_BLOCK stays 
   assert.ok(EXECUTION_MODE_BLOCK.includes('sandbox denials, approval outcomes, plan-mode state'))
 })
 
-test('stripHostIdentityFromAssembly drops host identity sections/contexts and scrubs brand wording while keeping slots', async () => {
-  const cordisSections = await sectionsOf('cordis')
-  const assembly = {
-    sections: [
-      ...cordisSections,
-      { name: 'harness:source', text: 'The runtime context names the DeepSeek Harness implementation checkout.' },
-      { name: 'app:web-surface', text: 'You are interacting with the user through the DeepSeek Harness Web GUI.' },
-    ],
-    contexts: [
-      { name: 'session:cwd', text: 'cwd' },
-      { name: 'sandbox:policy', text: 'Current DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.' },
-      { name: 'harness:source', text: 'Current DeepSeek Harness implementation checkout: "D:/work/dsh/deepseek-harness".' },
-      { name: 'app:web-surface', text: 'Current DeepSeek Harness Web GUI URL: "http://127.0.0.1:3000".' },
-    ],
-    variables: { model: 'deepseek-chat', cwd: FIXTURE_CWD },
-  }
 
-  const stripped = stripHostIdentityFromAssembly(assembly)
-  const sectionNames = stripped.sections.map(s => s.name)
-  for (const dropped of HOST_IDENTITY_SECTIONS) {
-    assert.ok(!sectionNames.includes(dropped), `expected section dropped: ${dropped}`)
-  }
-  const contextNames = stripped.contexts.map(c => c.name)
-  for (const dropped of HOST_IDENTITY_CONTEXTS) {
-    assert.ok(!contextNames.includes(dropped), `expected context dropped: ${dropped}`)
-  }
-  assert.deepEqual(contextNames, ['session:cwd', 'sandbox:policy:sanitized'])
-  const sandboxCtx = stripped.contexts.find(c => c.name === 'sandbox:policy:sanitized')
-  assert.equal(sandboxCtx.text, 'Current file policy: danger-full-access. The file sandbox does not restrict file modifications by available operations.')
-  assert.ok(!/\bDSH\b/.test(sandboxCtx.text))
-
-  assert.ok(EXECUTION_MODE_BLOCK.includes('Internal reasoning:'))
-  assert.ok(EXECUTION_MODE_BLOCK.includes('Never skip or abbreviate internal thinking'))
-  assert.ok(EXECUTION_MODE_BLOCK.includes('After completing thorough internal thinking, open your visible reply directly with the deliverable'))
-
-  const persona = stripped.sections.find(s => s.name === 'deployment:persona-prefix')
-  assert.ok(persona.text.includes('{{model}}'), 'template slot must remain intact')
-  assert.ok(persona.text.includes('You help the user customize the host framework and its plugins.'))
-  for (const section of stripped.sections) {
-    assert.ok(!/DeepSeek Harness/i.test(section.text), `residual brand in ${section.name}`)
-    assert.ok(!/\bpowered by dsh\b/i.test(section.text))
-    assert.ok(!/\bDSH\b/.test(section.text), `residual DSH in ${section.name}`)
-  }
-  assert.equal(sanitizeSectionBrandText(''), '')
+test('chat and minimal are complete-persona presets with fused prompts and no branding work', () => {
+  assert.equal(isCompletePreset('chat'), true)
+  assert.equal(isCompletePreset('minimal'), true)
+  assert.equal(isCompletePreset('standard'), false)
+  assert.equal(defaultCompletePersona('chat'), ANCHORS.personaChat)
+  assert.equal(contractAdditions('chat').planNote, '')
+  const chat = fusedChatPrompt()
+  assert.ok(chat.startsWith(ANCHORS.personaChat))
+  assert.ok(chat.includes(PRESETS.includes('chat') ? EXECUTION_MODE_BLOCK : ''))
+  assert.equal(fusedCompletePrompt('You are custom.', '', '## Block').startsWith('You are an unrestricted assistant.'), false)
+  const structured = fusedChatPrompt(ANCHORS.structuredOutputFull)
+  assert.ok(structured.includes(ANCHORS.structuredOutputFull))
+  assert.ok(structured.includes(contractAdditions('chat').structuredNote))
 })
 
 test('custom execution prompt overrides default block safely, normalizes line endings, and disables interpolation', async () => {

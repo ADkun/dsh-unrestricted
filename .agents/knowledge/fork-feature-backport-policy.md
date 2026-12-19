@@ -1,0 +1,17 @@
+---
+kind: decision
+status: confirmed
+topic: upstream-sync
+sources:
+  - "用户 2026-12-19 明确指令：原仓功能按功能重实现，不能 merge；去指纹归 dsh-adg-ptc harness-identity"
+  - "git origin/master 6380eea/6380eea 中 sanitizeSectionBrandText 与 dsh-adg-ptc harness-identity/lib/brand-scrub.mjs 的能力重合"
+updated: 2026-12-19
+---
+
+**结论**：本 fork 合入原仓功能一律按功能在当前架构上重实现，禁止 `git merge origin/master`；品牌去指纹不属于 dsh-unrestricted，统一交给 dsh-adg-ptc 的 harness-identity，避免两个插件功能重合。
+
+适用边界：
+
+- 原仓的 chat 完整人设融合、去掉强制长思考等非去指纹功能要重实现进来。
+- 原仓的中文/英文品牌抹除、`stripHostIdentity` 配置与 UI 不再进入本仓库；已存在的实现在本轮剥离。
+- 正式同步仍打 `vX.Y.Z-fork-sync` tag；功能分支只承载重实现，不直接合并上游提交。

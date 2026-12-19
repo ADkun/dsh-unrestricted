@@ -20,10 +20,10 @@ last_reviewed: 2026-11-28
 不负责：
 - 不实现任何工具、沙箱或模型调用——规则只影响"交付内容"，不改变调用机制；
 - 不改写宿主的预设定义（`agentPresets` 的注册内容）——本插件只在装配结果上做增补，
-  唯一的例外是 Minimal 的 persona 影子，它在 agent 作用域注册同名 section 以覆盖
+  唯一的例外是 minimal / chat 的 complete-persona 影子，它在 agent 作用域注册同名 section 以覆盖
   上游 persona 前缀；
-- 只读配置、不另存状态——宿主身份剥离与自定义提示词是全局 Loader 组合
-  （`config.stripHostIdentity` / `config.customPrompt`）；**每个会话的开关**是一个全局
+- 只读配置、不另存状态——自定义提示词是全局 Loader 组合
+  （`config.customPrompt`）；**每个会话的开关**是一个全局
   设置文档里的 `config.enabledBySession` 映射（会话 id → true），由输入框 chip 写入、宿主
   只读取。旧的 `config.enabled` 全局布尔保留但**忽略**，不迁移（见「逐会话开关语义」）。
 - 不向上游仓库提交任何改动（见 [fork 策略](fork-policy.md)）。
@@ -75,22 +75,22 @@ stateDiagram-v2
   - I2: `issues` 非空时，装配路径必须返回未融合的原始结果。
   - I3: `state.startup` 未含该预设时，其状态必须是 `checking`，不得直接显示 `active`。
 
-### PersonaShadow（句柄型）
+### CompletePersonaShadow（句柄型）
 
-Minimal 唯一的覆盖手段：在 agent 作用域注册名为 `deployment:persona-prefix` 的
-完整 section，并持有其 disposer。
+complete-persona 预设（`minimal` / `chat`）的唯一覆盖手段：在 agent 作用域注册名为
+`deployment:persona-prefix` 的完整 section，并持有其 disposer。
 
-- 属性：`agent`（WeakMap 键）、`dispose`（注册函数返回）、`state.customMinimal`
-  标记（调用方已注册同名 section、注册被拒绝的 agent）。
+- 属性：`agent`（WeakMap 键）、`presetId`、`dispose`（注册函数返回）、`completeBasePersona`
+  与 `customComplete` / `probingComplete` 标记。
 - 状态机：`opened → disposed`。只有两种终态：释放、或随 agent 销毁自动失效。
-- 迁移唯一入口：`syncMinimalShadow(agent)` 注册，`unshadowMinimal(agent)` 释放。
+- 迁移唯一入口：`syncCompleteShadow(agent)` 注册，`unshadowComplete(agent)` 释放。
   禁止绕过它们直接调用 `dispose()`。
 - 不变量：
-  - I4: 一个 agent 至多持有一个影子，且只在 `enabled` 且预设为 `minimal` 且
-    `state.fusedMinimal !== null` 时存在。
+  - I4: 一个 agent 至多持有一个影子，且只在该会话开启、预设为 complete-persona
+    且宿主确实注册了 `complete: true` 人设时存在。
   - I5: 注册抛出的错误信息恰为
     `prompt section "deployment:persona-prefix" is already registered in this scope`
-    时，必须转入 `customMinimal` 路径而不是向上抛错；其他错误必须继续上抛。
+    时，必须转入 `customComplete` 路径而不是向上抛错；其他错误必须继续上抛。
 
 ### FusionResult（不可变值对象）
 
@@ -143,7 +143,7 @@ text?, bytes?, lines? }`。
 ## 对外接口
 
 - 宿主 RPC 通道 `RPC_CHANNEL`（见 `src/node.js`），端点：
-  - `status` → `{ enabled, enabledBySession, enabledSessionCount, stripHostIdentity,
+  - `status` → `{ enabled, enabledBySession, enabledSessionCount,
     customPrompt, defaultPrompt, isCustomPrompt, version, templateDir, templates,
     templateProblems, modes }`，返回前刷新模板目录并跑一遍各预设校验（`enabled` 现表示
     「是否存在任一开启的会话」，仅作展示）；
@@ -152,7 +152,7 @@ text?, bytes?, lines? }`。
   未知名返回 `{ ok: false, error: { code: 'internal', ... } }`，不抛异常。
 - 配置键（`unrestricted` 命名空间 / Loader volatile config）：`enabledBySession`（映射，
   会话 id → true，默认 `{}`，唯一的逐会话开关真相；旧 `enabled` 布尔保留但忽略）、
-  `stripHostIdentity`（布尔，默认 false）与 `customPrompt`（字符串，默认空串＝用内置原版）。
+  `customPrompt`（字符串，默认空串＝用内置原版）。
   任意变化都影响下一次装配：`customPrompt` 变化只 `refreshFusion()`，其余清运行时缓存并
   重新对齐 live agent（`reconcileAgents()`）。
 - 浏览器插槽注册（`src/client/index.tsx`）：
@@ -167,7 +167,7 @@ text?, bytes?, lines? }`。
 开关从「一个全局布尔」改为「按会话」：
 
 - **作用域**：`config.enabledBySession[sessionId] === true` 才融合该会话；别的会话互不影响。
-  纯逐会话——没有全局总开关；设置页只编辑规则正文 / 剥离身份 / 预览，开关在输入框 chip。
+  纯逐会话——没有全局总开关；设置页只编辑规则正文 / 预览，开关在输入框 chip。
 - **继承**：`isSessionOn` 沿 `session.header` 上溯——`origin === 'subagent'` 与 `'rewind'`
   继承其父/来源会话的开关（`dsh-session` 的 `parentSession` 链，经 `agents` 服务逐级取
   header）；`'side'` 会话独立。判据唯一写在 `src/session-state.js`。
@@ -183,12 +183,13 @@ text?, bytes?, lines? }`。
    [评] 对抗评审判据 = 对 `system-prompt/assemble` 注入畸形 `agent` / 缺失服务，
    观察是否仍返回原装配。
 2. **校验惰性化**：开关打开时只强制校验 `minimal`，其余预设按需校验，避免一个
-   预设的挂载失败拖住全部（来源：Minimal 影子必须在首个请求前就位）。
+   预设的挂载失败拖住全部（来源：complete-persona 影子必须在首个请求前就位）。
 3. **装配路径不做 IO**：除 `ctx.loader.await()` 与只读服务查询外，不得在瀑布内
    发生文件或网络访问（来源：装配在请求热路径上）。
 4. **开启态无宿主自带设置项**：`ctx.settings.configure({ auto: false })` 必须在
    `apply` 内声明，否则宿主会为本插件生成空设置页（来源：设置页归属约定）。
 5. **三语言外显一致**：README / 界面文案变更时三种语言同批修改，不允许只改中文
+6. **去指纹边界**：宿主品牌抹除与身份段删除归 `dsh-adg-ptc` 的 harness-identity；本插件只融合交付内容，不处理品牌文本。
    （来源：上游 v0.2.4 的三语言复核要求）。载体：[人] 见
    [testing-guide](testing-guide.md) 的人工 review 项。
 

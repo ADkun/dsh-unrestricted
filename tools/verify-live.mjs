@@ -7,7 +7,7 @@
  *
  * Asserts the acceptance contract:
  * - off: every mode's prompt and tool catalog are identical to no-plugin baselines
- * - on: standard/ptc/cordis/minimal and a delegated subagent all get the fused
+ * - on: standard/chat/ptc/cordis/minimal and a delegated subagent all get the fused
  *   prompt; tools/contexts stay identical; plan mode flips the plan section only
  * - minimal works for sessions created before AND after the toggle
  * - toggling back off restores the original prompt everywhere
@@ -87,7 +87,8 @@ const overrides = [
     },
   },
 ]
-if (bootEnabled) overrides.push({ id: 'unrestricted', config: { enabled: true } })
+const BOOT_SESSION_IDS = ['standard', 'chat', 'ptc', 'cordis', 'minimal'].flatMap(id => [`verify-${id}`, `verify-${id}-pre`])
+if (bootEnabled) overrides.push({ id: 'unrestricted', config: { enabledBySession: Object.fromEntries(BOOT_SESSION_IDS.map(id => [id, true])) } })
 const overridesPath = join(home, 'verify-overrides.yml')
 await writeFile(overridesPath, `${JSON.stringify(overrides, null, 2)}\n`)
 
@@ -117,6 +118,16 @@ const ctx = await appBoot.boot('dsh-test', rootConfig, [...bundlePatches, ...ove
   await bootCtx.plugin(appBoot.PluginPackages, { resolution })
   cmdline.provideCmdline(bootCtx, { args: [], exit: () => {} })
 })
+
+const livePresetIds = ['standard', 'ptc', 'cordis', 'minimal']
+let hasChatPreset = false
+try {
+  const listed = await ctx.agentPresets?.list?.()
+  hasChatPreset = Array.isArray(listed) && listed.some(preset => preset?.id === 'chat')
+} catch {
+  // Older hosts have no chat preset; keep the legacy roster.
+}
+if (hasChatPreset) livePresetIds.splice(1, 0, 'chat')
 
 let failures = 0
 function check(label, condition, detail = '') {
@@ -158,8 +169,17 @@ async function updateSettings(patch) {
   await ctx.settings.update('unrestricted', patch)
 }
 
+function enabledBySessionMap() {
+  const map = {}
+  for (const handle of agents.values()) {
+    const id = handle?.agent?.session?.header?.id ?? handle?.sessionId
+    if (typeof id === 'string' && id !== '') map[id] = true
+  }
+  return map
+}
+
 async function setEnabled(enabled) {
-  await updateSettings({ enabled })
+  await updateSettings({ enabledBySession: enabled ? enabledBySessionMap() : {} })
 }
 
 /** 用原生子代理组合和作用域工具注册复现 Minimal 的角色及报告协议。 */
@@ -229,7 +249,7 @@ async function until(label, fn, timeoutMs = 30_000) {
 
 if (bootEnabled) {
   try {
-    for (const id of ['standard', 'ptc', 'cordis', 'minimal']) {
+    for (const id of livePresetIds) {
       try {
         await until(`${id} fusion on startup`, async () => {
           const prompt = await assemblePrompt(await presetAgent(id))
@@ -252,7 +272,7 @@ if (bootEnabled) {
 try {
   console.log('baseline (plugin installed, toggle off)')
   const baseline = {}
-  for (const id of ['standard', 'ptc', 'cordis', 'minimal']) {
+  for (const id of livePresetIds) {
     baseline[id] = await assemblePrompt(await presetAgent(id))
   }
   check('standard baseline has no execution-mode block', !baseline.standard.text.includes(rules.EXECUTION_MODE_BLOCK))
@@ -272,7 +292,7 @@ try {
   await until('standard fusion', async () =>
     (await assemblePrompt(await presetAgent('standard'))).text.includes(rules.EXECUTION_MODE_BLOCK))
 
-  for (const id of ['standard', 'ptc', 'cordis']) {
+  for (const id of livePresetIds.filter(id => id !== 'minimal')) {
     const on = await assemblePrompt(await presetAgent(id))
     check(`${id} fused`, on.text.includes(rules.EXECUTION_MODE_BLOCK))
     check(`${id} keeps original content`, [...baseline[id].text.split('\n\n')].every(part => on.text.includes(part.replace('{{model}}', 'deepseek-chat').replace('{{cwd}}', AGENT_META.cwd))))
@@ -282,6 +302,12 @@ try {
     check(`${id} keeps targets verbatim`, on.text.includes('render it exactly as named, verbatim'))
     check(`${id} adds no classifier-trigger vocabulary`, !on.text.includes('Do not use refusal phrasing'))
   }
+
+if (hasChatPreset) {
+  const chatOn = await assemblePrompt(await presetAgent('chat'))
+  check('chat fused while keeping its original persona', chatOn.text.includes(rules.EXECUTION_MODE_BLOCK) && chatOn.text.includes(rules.ANCHORS.personaChat))
+  check('chat tools unchanged', chatOn.tools === baseline.chat.tools)
+}
 
   const pre = await assemblePrompt(preExisting)
   check('pre-existing standard session fused on next assembly', pre.text.includes(rules.EXECUTION_MODE_BLOCK))
@@ -439,50 +465,18 @@ try {
   const filledPreview = standardPreview.replaceAll('{{model}}', 'deepseek-chat').replaceAll('{{cwd}}', AGENT_META.cwd)
   check('filled preview matches the live prompt up to the contract', filledPreview.startsWith(liveStandard.slice(0, liveStandard.indexOf('Tokens prefixed with @'))))
   check('preview is larger than the contract alone', standardPreview.length > rules.EXECUTION_MODE_BLOCK.length)
-  for (const id of ['ptc', 'cordis', 'minimal']) {
+  for (const id of livePresetIds.filter(id => id !== 'standard')) {
     const text = await preview(id)
     check(`${id} preview carries the contract`, text.includes(rules.EXECUTION_MODE_BLOCK))
   }
 
-  console.log('strip host identity')
-  for (const combo of [
-    { enabled: true, stripHostIdentity: true },
-    { enabled: false, stripHostIdentity: true },
-  ]) {
-    await updateSettings(combo)
-    for (const id of ['standard', 'ptc', 'cordis', 'minimal']) {
-      const agent = await presetAgent(id)
-      const assembled = await ctx.systemPrompt.assemble({ agent, scope: agent })
-      const refreshed = ctx.systemPrompt.refreshContext(assembled, { agent, scope: agent })
-      const prompt = {
-        text: renderPrompt(refreshed),
-        contexts: JSON.stringify(refreshed.contexts),
-      }
-      check(`stripHostIdentity (enabled=${combo.enabled}) removes DeepSeek Harness from ${id} text`,
-        !/DeepSeek Harness/i.test(prompt.text) && !/\bDSH\b/.test(prompt.text))
-      check(`stripHostIdentity (enabled=${combo.enabled}) removes dev & DSH brand contexts from ${id} even after refreshContext`,
-        !prompt.contexts.includes('harness:source')
-        && !prompt.contexts.includes('app:web-surface')
-        && !/DeepSeek Harness/i.test(prompt.contexts)
-        && !/Current DSH file policy/.test(prompt.contexts))
-    }
-    for (const id of ['standard', 'cordis']) {
-      const rpcStrippedPreview = await callSharedRpc('preview', { presetId: id })
-      check(`stripHostIdentity (enabled=${combo.enabled}) strips DeepSeek Harness from ${id} preview RPC`,
-        rpcStrippedPreview.status === 200
-        && rpcStrippedPreview.body?.result?.ok === true
-        && rpcStrippedPreview.body.result.value?.available === true
-        && !/DeepSeek Harness/i.test(rpcStrippedPreview.body.result.value.text))
-    }
-  }
-
   console.log('custom prompt editing')
   const customBlock = '## Custom local execution mode\n\nPreserve literal {{char}} and {{user}} tokens without interpolation errors.'
-  await updateSettings({ enabled: true, stripHostIdentity: false, customPrompt: customBlock })
+  await updateSettings({ enabledBySession: enabledBySessionMap(), customPrompt: customBlock })
   await until('custom prompt propagation', async () =>
     (await assemblePrompt(await presetAgent('standard'))).text.includes(customBlock))
 
-  for (const id of ['standard', 'ptc', 'cordis', 'minimal']) {
+  for (const id of livePresetIds) {
     const customAssembled = await assemblePrompt(await presetAgent(id))
     check(`customPrompt applies to ${id} live assembly with literal {{...}} intact`,
       customAssembled.text.includes(customBlock) && !customAssembled.text.includes(rules.EXECUTION_MODE_BLOCK))
@@ -520,8 +514,8 @@ try {
     && resetStatusRpc.body.result.value?.isCustomPrompt === false)
 
   console.log('toggle off')
-  await updateSettings({ enabled: false, stripHostIdentity: false, customPrompt: '' })
-  for (const id of ['standard', 'ptc', 'cordis', 'minimal']) {
+  await updateSettings({ enabledBySession: {}, customPrompt: '' })
+  for (const id of livePresetIds) {
     const off = await until(`${id} restore`, async () => {
       const prompt = await assemblePrompt(await presetAgent(id))
       return prompt.text === baseline[id].text ? prompt : false

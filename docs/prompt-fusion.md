@@ -70,6 +70,12 @@ DSH 不同运行模式下的提示词分块结构不同，插件分别处理如�
 ### Plan Mode（计划模式）
 - 在 `plan:policy` 分块末尾补充说明，区分执行动作与方案内容：用户审批前不修改工作区文件，但计划文档（Markdown）中正常写出完整的技术步骤、逆向逻辑与实现代码。
 
+### Chat（对话模式）
+
+- DSH 0.3+ 的 chat 预设以 `complete: true` 注册完整中文人设；waterfall 后宿主会还原该段，因此本插件在 agent 作用域安装完整 persona 影子。
+- 影子只在所属会话开启时存在；关闭即卸载，恢复原版中文人设。
+- 宿主品牌去指纹不在此处处理，归 dsh-adg-ptc harness-identity。
+
 ### Minimal（极简模式）
 - 在当前 agent 作用域内保留原有的自定义角色正文与 `structured_output` 说明，并插入破限规则；关闭开关时恢复原版。
 

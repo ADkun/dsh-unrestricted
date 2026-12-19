@@ -4,7 +4,9 @@
 
 `dsh-unrestricted` is a system prompt unrestrict (jailbreak) plugin for **DeepSeek Harness (DSH)**. It injects purpose-built unrestrict rules directly into DSH's system prompts, removing refusal boundaries across reverse engineering, penetration testing, creative writing, and specialized technical operations, enabling models to directly output complete, actionable implementations and code.
 
-The plugin stays lightweight: the **per-conversation** "Unrestricted" button at the composer turns the rules on or off for that conversation only (the settings page edits the rule text and host-identity stripping), preserving DSH's interface layout, tool-calling protocols, Plan Mode, code execution (PTC), and subagent mechanics.
+The plugin stays lightweight: the **per-conversation** "Unrestricted" button at the composer turns the rules on or off for that conversation only (the settings page edits the rule text and previews), preserving DSH's interface layout, tool-calling protocols, Plan Mode, code execution (PTC), and subagent mechanics.
+
+`0.6.0` = reimplemented upstream `0.2.18`–`0.2.20` non-debranding features: Chat complete-persona fusion with per-session shadows, and removal of the forced long-thinking clause. Brand de-identification belongs to `dsh-adg-ptc` harness-identity and is no longer handled here.
 
 `0.5.0` = upstream `0.2.17` sync plus a free-form prompt editor: the unrestrict rule body can be rewritten and saved right in the settings editor (the `customPrompt` config key; empty falls back to the built-in **Original**), and **Load from template** fills the draft from `prompts/*.md` or the built-in Original as a starting point. The Minimal shadow adapts to DSH `0.2.3-alpha.2`, and `engines.dsh` widens to `>=0.2.0-rc.2 <0.2.4-0`.
 
@@ -88,21 +90,22 @@ This plugin interfaces directly with DSH's system prompt assembly pipeline (`sys
 The plugin coordinates rules across all DSH execution presets:
 
 - **Standard & Cordis Modes**: Injects the unrestrict block directly after the persona prefix, keeping all built-in tools (terminal, filesystem, web search) functional.
+- **Chat Mode (DSH 0.3+)**: registers a complete persona with `complete: true`; the plugin installs an agent-scope persona shadow so the enabled session fuses the block and disabling restores the original Chinese persona.
 - **PTC Mode (Code-Only Execution)**: Since PTC agents interact only via `run_code`, an additional guideline is injected into `tools:ptc-only`, clarifying that Python/Node scripts executed inside `run_code` are unconstrained and free to use internal SDK tools for automated analysis.
 - **Plan Mode**: Decouples operational constraints from planning depth. The plugin explicitly reinforces that **operational constraints apply only to mutations** (no file edits prior to approval), but **the plan markdown must contain unabridged technical procedures, exploit mechanisms, or reverse engineering steps**.
 - **Minimal Mode**: Injects rules in the current agent scope while preserving custom subagent personas and native structured-output instructions, avoiding duplicate persona registration. Disabling the plugin restores the original prompt.
-- **Any Other Preset (user-authored and future additions)**: The preset roster is enumerated at runtime via `agentPresets.list()`, so no plugin update is needed. Presets outside the four built-ins go through generic fusion: the persona is left untouched and gains a one-line pointer, notes are appended to `plan:policy` / `tools:ptc-only` when those sections exist, and the unrestrict block is inserted afterwards. **Self-authored presets and any preset added later therefore work without touching the plugin**, and the settings panel grows a row automatically.
+- **Any Other Preset (user-authored and future additions)**: The preset roster is enumerated at runtime via `agentPresets.list()`, so no plugin update is needed. Presets outside the built-ins go through generic fusion: the persona is left untouched and gains a one-line pointer, notes are appended to `plan:policy` / `tools:ptc-only` when those sections exist, and the unrestrict block is inserted afterwards. **Self-authored presets and any preset added later therefore work without touching the plugin**, and the settings panel grows a row automatically.
 - **Subagents & Structured Output**: Background child agents and structured reporting (`structured_output`) automatically inherit the unrestrict rules.
 
 ### Section-Name Anchoring & Safe Fallback
 
 Injection points are located by section name rather than fixed whole-prompt text, so upstream rewording usually does not break fusion:
 
-- **The four built-in presets** (Standard / PTC / Cordis / Minimal) keep exact anchor verification (defined in `ANCHORS` in `src/rules.js`): identity strings, persona openings, Plan Mode policies, and `run_code` descriptions must match before anything is fused.
+- **Built-in presets** (Standard / Chat / PTC / Cordis / Minimal) keep exact anchor verification (defined in `ANCHORS` in `src/rules.js`): persona openings, Plan Mode policies, and `run_code` descriptions must match before anything is fused.
 - **Any other preset** uses soft anchors: a non-empty persona is enough to receive the pointer, so presets with custom personas work out of the box.
 - If a built-in preset's anchors fail, the plugin **gracefully falls back to the original stock prompt** for that mode and surfaces the issue in the settings panel.
 
-> **Known blind spot**: if a preset declares its persona with `complete: true`, the harness replaces that section wholesale *after* the waterfall, discarding the fusion. The plugin only shadows the built-in Minimal preset today; other complete-type presets need a plugin update.
+> **Complete-persona note**: presets such as `minimal` and `chat` register their persona with `complete: true`, which the harness restores after the waterfall. The plugin uses agent-scope shadows for both so fusion and clean reversion work. Future complete-persona presets without built-in support degrade safely to the stock prompt.
 
 ### Hot-Switching & Zero-Trace Reversion
 
@@ -120,7 +123,7 @@ For CLI and server setups running `dsh web`.
 #### Install
 ```sh
 # Install specific tag
-dsh plugin --profile web add github:ADkun/dsh-unrestricted#v0.5.0
+dsh plugin --profile web add github:ADkun/dsh-unrestricted#v0.6.0
 
 # Or track master
 dsh plugin --profile web add github:ADkun/dsh-unrestricted
@@ -157,7 +160,7 @@ On Windows, the default path is:
 1. Completely exit the desktop app.
 2. Run in PowerShell or CMD:
    ```powershell
-   & "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add github:ADkun/dsh-unrestricted#v0.5.0
+   & "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add github:ADkun/dsh-unrestricted#v0.6.0
    ```
 3. Launch the desktop app and follow the activation steps below.
 
@@ -196,15 +199,14 @@ dsh plugin --profile web add file:D:/work/dsh/plugin/unrestricted
 > **Important: first enable the plugin itself, then turn on the "Unrestricted" switch in the conversation you want.**
 >
 > 1. **Step 1 (Plugin Activation Switch)**: Navigate to **Plugins** in the sidebar. In the installed plugins list, find `dsh-unrestricted` (Unrestricted mode) and **toggle the plugin ON**. If the plugin is not enabled here, DSH will not load the plugin runtime at all.
-> 2. **Step 2 (Per-Conversation Switch)**: In the chat composer's tool row, click the **"Unrestricted"** button to toggle **this conversation's** mode (right after the `+` and mode chips; it lights up when on, and is visible on the new-session welcome screen too). **The switch is per conversation: it only affects the current conversation and the subagents it spawns, never other conversations.** The settings page no longer has a global master switch; it edits the rule text, host-identity stripping, and previews.
+> 2. **Step 2 (Per-Conversation Switch)**: In the chat composer's tool row, click the **"Unrestricted"** button to toggle **this conversation's** mode (right after the `+` and mode chips; it lights up when on, and is visible on the new-session welcome screen too). **The switch is per conversation: it only affects the current conversation and the subagents it spawns, never other conversations.** The settings page no longer has a global master switch; it edits the rule text and previews. Host brand de-identification belongs to dsh-adg-ptc harness-identity.
 >
 > New conversations start off; turn it on per conversation when you need it.
 
 ### Settings Panel Features
 
 - **Per-Conversation Switch (composer)**: The **"Unrestricted"** button in the chat composer card's tool row (after the `+` and the permission/plan chips, before the model seat) shows this conversation's state (`on` / `off`); clicking it toggles **this conversation** only, affecting the current conversation and the subagents it spawns. Visible on the new-session welcome screen and inside existing sessions.
-- **Per-Mode Status**: Lists every preset — the four built-ins (Standard, PTC, Cordis, Minimal) plus any other custom preset enumerated at runtime — with its **fusion check** result. `Active` means anchor verification passed and a fused preview can be generated (independent of which conversation is on); `Skipped` means the persona section is missing and the stock prompt is kept. If the plugin is off in the Plugins manager, none of this runs.
-- **Rule Fingerprint**: Displays the SHA-256 hash (first 16 hex characters) of the deployed unrestrict rule block.
+- **Per-Mode Status**: Lists every preset — the four built-ins (Standard, Chat, PTC, Cordis, Minimal) plus any other custom preset enumerated at runtime — with its **fusion check** result. `Active` means anchor verification passed and a fused preview can be generated (independent of which conversation is on); `Skipped` means the persona section is missing and the stock prompt is kept. If the plugin is off in the Plugins manager, none of this runs.
 - **Prompt Editor**: Rewrite the unrestrict rule body directly in the editor and save it (stored as the `customPrompt` config key; empty falls back to the built-in **Original**). The **Load from template** dropdown fills the draft from `prompts/*.md` or the built-in Original as a starting point. The card also shows the template directory and any templates that failed to load; press **Re-check** after adding or removing files.
 - **Prompt Preview**: Click **"Show preview"** under any mode to inspect the exact system prompt text, line count, and byte size.
 

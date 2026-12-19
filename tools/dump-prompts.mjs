@@ -155,10 +155,18 @@ async function withPreset(id, fn) {
   }
 }
 
-for (const id of ['standard', 'ptc', 'cordis', 'minimal']) {
+let registeredPresetIds = null
+try {
+  const listed = await ctx.agentPresets.list()
+  if (Array.isArray(listed) && listed.length > 0) registeredPresetIds = new Set(listed.map(preset => preset.id))
+} catch {
+  // Older hosts may not expose a preset roster; dump the built-in list.
+}
+for (const id of ['standard', 'chat', 'ptc', 'cordis', 'minimal']) {
+  if (registeredPresetIds !== null && !registeredPresetIds.has(id)) continue
   await withPreset(id, async (agent) => {
     await dumpAgent(id, agent)
-    if (id === 'minimal') return
+    if (id === 'minimal' || id === 'chat') return
     agent.session.append('plan/mode', { active: true })
     await dumpAgent(`${id}-plan`, agent)
   })

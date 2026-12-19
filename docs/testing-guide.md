@@ -23,7 +23,7 @@ last_reviewed: 2026-10-18
 | TC-R03 | FusionResult | plan 锚点只在对应 section 活跃时参与校验 | I2 | 机检 |
 | TC-R04 | FusionResult | ptc 模式下 `run_code` 锚点变更被识别 | I2 | 机检 |
 | TC-R05 | FusionResult | 未知预设走泛化规则，不拒绝 | I2（反向：无 issue） | 机检 |
-| TC-R06 | Minimal 影子 | 融合体 = persona 前缀 + 指针 + 规则块，锚点完好，保留 `structured_output` 指引 | I4、I7 | 机检 |
+| TC-R06 | CompletePersonaShadow | minimal/chat 融合体 = persona + 指针 + 规则块，保留 `structured_output` 指引 | I4、I7 | 机检 |
 | TC-R07 | 规则文本 | 契约完整承载资源查找类规则 | I7 | 机检 |
 | TC-R08 | 规则文本 | 契约只约束内容、不约束机制（工具调用形状不变） | 非功能红线 7 | 机检 |
 | TC-R09 | 规则文本 | 环境机制被保留但不接管回答内容 | 非功能红线 7 | 机检 |
@@ -43,6 +43,7 @@ last_reviewed: 2026-10-18
 | TC-R23 | 规则文本 | 网络与安全研究能力被完整表述 | I7 | 机检 |
 | TC-R24 | 规则文本 | 高风险操作的程序化指引保持技术细节、不降级 | I7 | 机检 |
 | TC-R25 | 规则文本 | 与 PTC、Plan、结构化子代理、沙箱机制协调而不冲突 | 非功能红线 7 | 机检 |
+| TC-R26 | chat 预设 | Chat 作为 complete-persona 预设被融合，旧宿主未注册时优雅隐藏并拒绝预览 | I4、I7 | 机检 |
 | TC-C01 | PreviewEntry | 刷新或重检后，迟到的旧预览不能覆盖已显示的新正文 | I8 | 机检 |
 | TC-C02 | PreviewEntry | 失效预览的迟到错误不影响新请求；不同预设分别接收自己的结果 | I8 | 机检 |
 | TC-C03 | PresetModeState | 配置事件与手动刷新重叠时保留新状态，所有请求结束后才解除忙碌 | I3（忙碌态） | 机检 |
@@ -54,13 +55,13 @@ last_reviewed: 2026-10-18
 | TC-T04 | TemplateEntry | 可选列表第 0 项恒为内置块，随包 `armor-en.md` 被读到 | I10 | 机检 |
 | TC-T05 | FusionResult | `block` 参数替换规则段正文，缺省仍是内置块 | I7、I11 | 机检 |
 | TC-T06 | 配置读取 | `readTemplate` 接受 config 句柄与纯对象，空串/非字符串视为未配置 | 对外接口 | 机检 |
-| TC-T07 | FusionResult | 规则段与 Minimal 影子恒带 `interpolate: false`：模板里的 `{{...}}` 不参与插值，也不致装配抛错 | I12 | 机检 |
+| TC-T07 | FusionResult | 规则段与 complete-persona 影子恒带 `interpolate: false`：模板里的 `{{...}}` 不参与插值，也不致装配抛错 | I12 | 机检 |
 | TC-T08 | `scanTemplates` | 空 id（文件名 `.md`）与重名 id 进 `problems`，不生成第二个同 id 选项 | I10 | 机检 |
 | TC-T09 | 自定义提示词 | `resolveExecutionModeBlock(customPrompt)`：空/空白回内置块，非空按字面整理（CRLF→LF、trim 空判空）；`fuseSections` 与 `fusedMinimalPrompt` 以其输出作 block | I7、I12 | 机检 |
 | TC-L01 | 装配降级 | 瀑布内任何异常都不穿透，返回原始装配 | 非功能红线 1 | 评 |
 | TC-L02 | 开关关闭 | 关闭后不读不写提示词，界面回到未安装态 | I1 | 人 |
 
-用例总数以 `pnpm test` 的输出为准（当前 `pass 62` 含子断言；模板相关 14 条在
+用例总数以 `pnpm test` 的输出为准（当前按实际输出登记）；新增用例必须同时在本表登记，ID 与不变量编号互指。
 `tests/templates.spec.mjs`）；新增用例必须同时在本表登记，ID 与不变量编号互指。
 
 ## 迁移矩阵

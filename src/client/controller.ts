@@ -12,7 +12,6 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 
 /** The toggle section stored in the `unrestricted` settings namespace. */
 export interface UnrestrictedSettings {
-  stripHostIdentity?: boolean
   customPrompt?: string
   /** Per-conversation on/off; an id present with true means that session fuses. */
   enabledBySession?: Record<string, boolean>
@@ -47,7 +46,6 @@ export interface UnrestrictedStatus {
   enabledBySession?: Record<string, boolean>
   /** How many conversations currently have the mode on. */
   enabledSessionCount?: number
-  stripHostIdentity?: boolean
   /** Persisted custom execution-mode prompt override, empty when using built-in default. */
   customPrompt?: string
   /** Built-in default execution-mode prompt text owned by the host half. */
@@ -93,8 +91,6 @@ export interface UnrestrictedPreviewEntry {
 export interface UnrestrictedViewSnapshot {
   /** Per-conversation enable map (only true entries). */
   enabledBySession: Record<string, boolean>
-  /** Persisted host-brand stripping toggle; false until synced. */
-  stripHostIdentity: boolean
   /** Persisted custom prompt override (LF-normalized); empty when using built-in default. */
   customPrompt: string
   /** Built-in default execution-mode prompt text returned by the host status RPC. */
@@ -134,8 +130,6 @@ export interface UnrestrictedCardInjected {
   setSessionEnabled: (sessionId: string, enabled: boolean) => Promise<void>
   /** Flip one conversation's switch. */
   toggleSession: (sessionId: string) => void
-  /** Persist whether host identity branding is stripped from prompts. */
-  setStripHostIdentity: (strip: boolean) => Promise<void>
   /** Persist a user-edited execution-mode prompt (clears override when equal to default). */
   setCustomPrompt: (prompt: string) => Promise<boolean>
   /** Clear any custom prompt override and restore the built-in default. */
@@ -187,7 +181,6 @@ export function createUnrestrictedController(ctx: Context) {
 
   let snapshot: UnrestrictedViewSnapshot = {
     enabledBySession: {},
-    stripHostIdentity: false,
     customPrompt: '',
     defaultPrompt: '',
     isCustomPrompt: false,
@@ -213,19 +206,14 @@ export function createUnrestrictedController(ctx: Context) {
   function publish(): void {
     const settingsSnapshot = settings.getSnapshot()
     const enabledBySession = normalizeEnabledBySession(settingsSnapshot.value?.enabledBySession)
-    const stripHostIdentity = settingsSnapshot.value?.stripHostIdentity === true
     const customPrompt = normalizePromptText(settingsSnapshot.value?.customPrompt)
     const defaultPrompt = normalizePromptText(snapshot.status?.defaultPrompt)
     const isCustomPrompt = customPrompt.trim() !== '' && (defaultPrompt === '' || customPrompt !== defaultPrompt)
-    if (
-      stripHostIdentity !== snapshot.stripHostIdentity
-      || customPrompt !== snapshot.customPrompt
-    ) {
+    if (customPrompt !== snapshot.customPrompt) {
       invalidatePreviews()
     }
     snapshot = {
       enabledBySession,
-      stripHostIdentity,
       customPrompt,
       defaultPrompt,
       isCustomPrompt,
@@ -322,9 +310,6 @@ export function createUnrestrictedController(ctx: Context) {
     return accepted
   }
 
-  async function setStripHostIdentity(strip: boolean): Promise<void> {
-    await updateSetting('stripHostIdentity', strip)
-  }
 
   function setCustomPrompt(prompt: string): Promise<boolean> {
     const normalized = normalizePromptText(prompt)
@@ -440,7 +425,6 @@ export function createUnrestrictedController(ctx: Context) {
   return {
     face: (): UnrestrictedCardInjected => ({
       hooks: { view },
-      setStripHostIdentity,
       setCustomPrompt,
       resetCustomPrompt,
       recheck,

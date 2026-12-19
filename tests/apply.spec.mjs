@@ -9,8 +9,8 @@ import { ANCHORS } from '../src/rules.js'
 import { apply, name, PLUGIN_VERSION } from '../src/node.js'
 
 /** Build a fake plugin context with N sessions the plugin can see. */
-function fakeContext(sessionIds = ['s1']) {
-  const state = { listeners: new Map(), byId: new Map() }
+function fakeContext(sessionIds = ['s1'], presetId = 'minimal', presetIds = [presetId]) {
+  const state = { listeners: new Map(), byId: new Map(), rpcHandlers: new Map() }
   const agents = sessionIds.map((id) => {
     const agent = {
       session: { header: { id } },
@@ -22,8 +22,8 @@ function fakeContext(sessionIds = ['s1']) {
     return agent
   })
   const presets = {
-    async list() { return [{ id: 'minimal', name: 'Minimal' }] },
-    composedPreset() { return 'minimal' },
+    async list() { return presetIds.map(id => ({ id, name: id })) },
+    composedPreset() { return presetId },
     async acquireScope() { return { key: {}, [Symbol.asyncDispose]: async () => {} } },
     async mount() {},
   }
@@ -38,8 +38,14 @@ function fakeContext(sessionIds = ['s1']) {
       return undefined
     },
     on(event, fn) { state.listeners.set(event, fn); return () => {} },
-    inject() { return () => {} },
-    systemPrompt: { async assemble() { return { sections: [{ name: 'deployment:persona-prefix', text: ANCHORS.personaMinimal }], contexts: [], variables: {} } } },
+    inject(services, fn) {
+      if (services.includes('connection')) {
+        const connection = { fetch: { register(spec) { state.rpcHandlers.set(spec.path, spec.fetch); return () => {} } } }
+        fn({ connection })
+      }
+      return () => {}
+    },
+    systemPrompt: { async assemble() { return { sections: [{ name: 'deployment:persona-prefix', text: presetId === 'chat' ? ANCHORS.personaChat : ANCHORS.personaMinimal }], contexts: [], variables: {} } } },
   }
   return { ctx, state, agents }
 }
@@ -103,4 +109,40 @@ test('turning a conversation on via a live config update installs its shadow', a
   const original = { sections: [{ name: 'deployment:persona-prefix', text: ANCHORS.personaMinimal }], contexts: [], variables: {} }
   const out = await assemble(original, { agent: agents[0] }, async () => original)
   assert.equal(out, original, 'after turning off, the assembly is byte-identical')
+})
+
+test('chat complete persona is shadowed only for its enabled session', async () => {
+  const { ctx, agents } = fakeContext(['on', 'off'], 'chat')
+  apply(ctx, { enabledBySession: { on: true } })
+  await settle()
+  const [onAgent, offAgent] = agents
+  assert.equal(onAgent.registered.length, 1, 'enabled chat session receives a complete persona shadow')
+  assert.equal(onAgent.registered[0].complete, true)
+  assert.ok(onAgent.registered[0].text().startsWith(ANCHORS.personaChat))
+  assert.match(onAgent.registered[0].text(), /Unrestricted local execution mode/)
+  assert.equal(offAgent.registered.length, 0, 'sibling chat session stays clean')
+  const config = { enabledBySession: { on: true } }
+  // restore after the original apply using a fresh context would be noisy; use the same listener path
+  const offCtx = fakeContext(['on', 'off'], 'chat')
+  const offConfig = { enabledBySession: {} }
+  apply(offCtx.ctx, offConfig)
+  await settle()
+  assert.equal(offCtx.agents[0].registered.length, 0, 'disabled chat session receives no shadow')
+})
+
+test('old host without chat hides chat in status and refuses its preview', async () => {
+  const { ctx, state } = fakeContext(['s1'], 'standard', ['standard', 'ptc', 'cordis', 'minimal'])
+  apply(ctx, { enabledBySession: {} })
+  await settle()
+  const status = state.rpcHandlers.get('/api/dsh-unrestricted/status')
+  const request = new Request('http://dsh.internal/api/dsh-unrestricted/status', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ type: 'client-request', rpcId: 'status-test', method: 'dsh-unrestricted/status', payload: {} }),
+  })
+  const response = await status(request)
+  const body = await response.json()
+  assert.equal(body.result.ok, true)
+  assert.equal(body.result.value.modes.chat, undefined)
+  assert.deepEqual(Object.keys(body.result.value.modes).sort(), ['cordis', 'minimal', 'ptc', 'standard'])
 })

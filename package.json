@@ -1,11 +1,11 @@
 {
   "name": "dsh-unrestricted",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "engines": {
     "dsh": ">=0.2.0-rc.2 <0.4.0-0"
   },
   "private": true,
-  "description": "Toggleable unrestricted mode for DeepSeek Harness: fuses execution rules into the active standard, ptc, cordis, minimal, and subagent prompts",
+  "description": "Toggleable unrestricted mode for DeepSeek Harness: fuses execution rules into the active standard, chat, ptc, cordis, minimal, and subagent prompts",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -55,14 +55,14 @@
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/*.spec.mjs",
-    "dump-prompts": "node tools/dump-prompts.mjs --repo ../../deepseek-harness --out tests/fixtures"
+    "dump-prompts": "node tools/dump-prompts.mjs --repo ../deepseek-harness --out tests/fixtures"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",
-    "@types/react": "~18.3.1",
-    "@types/react-dom": "^18.3.0",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
+    "@types/react": "~19.3.2",
+    "@types/react-dom": "~19.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "tsdown": "^0.22.2",
     "typescript": "^5.6.0"
   }

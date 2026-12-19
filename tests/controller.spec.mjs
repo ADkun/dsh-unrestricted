@@ -135,29 +135,6 @@ test('配置事件与手动刷新重叠时保留新状态，所有请求结束�
   }
 })
 
-test('切换隐藏宿主品牌标识立即使旧预览失效并在提交后同步状态', async () => {
-  const f = await fixture()
-  const preview = f.face.loadPreview('standard')
-  f.answer(f.take('preview'), { available: true, text: 'with brand' })
-  await preview
-  assert.equal(f.view().previews.standard.preview.text, 'with brand')
-  assert.equal(f.view().stripHostIdentity, false)
-
-  const writing = f.face.setStripHostIdentity(true)
-  const writeRequest = f.take('write')
-  assert.deepEqual(writeRequest.payload, { field: 'stripHostIdentity', next: true })
-  f.commitSettings({ stripHostIdentity: true })
-  assert.equal(f.view().stripHostIdentity, true)
-  assert.equal(f.view().previews.standard, undefined)
-
-  f.answer(f.take('status'), { ...status('0.2.12', true), stripHostIdentity: true })
-  writeRequest.resolve(true)
-  await settle()
-  f.answer(f.take('status'), { ...status('0.2.12', true), stripHostIdentity: true })
-  await writing
-  assert.equal(f.view().busy, false)
-  assert.equal(f.view().status.stripHostIdentity, true)
-})
 
 test('保存与重置自定义提示词：规范换行、清理预览并在恢复默认时卸载字段', async () => {
   const f = await fixture()
@@ -221,6 +198,27 @@ test('逐会话开关：写入整张映射，删除会话时清理其条目', as
   f.removed('sZ')
   await settle()
   assert.equal(f.view().busy, false)
+})
+
+test('dock toggleSession 按当前视图翻转逐会话开关', async () => {
+  const f = await fixture()
+  f.seed({ enabledBySession: { sA: true } })
+  f.documentUpdated()
+  await settle()
+  f.face.toggleSession('sA')
+  const off = f.take('write')
+  assert.deepEqual(off.payload, { field: 'enabledBySession', next: {} })
+  off.resolve(true)
+  await settle()
+  await settle()
+  f.seed({ enabledBySession: {} })
+  f.documentUpdated()
+  await settle()
+  f.face.toggleSession('sB')
+  const on = f.take('write')
+  assert.deepEqual(on.payload, { field: 'enabledBySession', next: { sB: true } })
+  on.resolve(true)
+  await settle()
 })
 
 test('缺少 settings.unset 时重置自定义提示词回退为空串，写入拒绝或异常返回 false', async () => {

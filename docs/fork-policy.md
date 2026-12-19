@@ -9,11 +9,11 @@ last_reviewed: 2026-12-18
 
 ## 原则
 
-结论：本仓库是**只维护自有 fork**的仓库——只从上游单向拉取，不向上游提交任何东西。
+结论：本仓库只从上游读取功能事实，再按本 fork 架构**按功能重实现**；禁止直接 merge 上游分支，也不向上游提交任何东西。
 
 三条推论，逐条都要能解释：
 
-1. **不向上游提 PR、不向上游推送分支与 tag。** 上游是 `yexi-by/dsh-unrestricted`，
+1. **只进不出，且只按功能重实现。** 上游 `yexi-by/dsh-unrestricted` 只用于 `git fetch` 与读 diff；禁止 `git merge origin/master`、`git pull` 上游分支或把上游提交直接合进发布线。远端命名随机器而变，被禁止的始终是向原作者仓库推送与合并上游历史。
    只用于 `git fetch`。**远端命名随机器而变**：把上游配成 `origin` 的机器上，
    `origin` 即只读上游；本机的 `origin` 是自有 fork `ADkun/dsh-unrestricted`，可正常
    推送。被禁止的始终是「向原作者仓库推送」，不是「向自己的 fork 推送」。曾经设想过
@@ -34,7 +34,7 @@ last_reviewed: 2026-12-18
 | --- | --- | --- |
 | `origin/master` 或 `upstream/master`（按机器命名，指原作者仓库） | 只读来源 | 禁止推送；同步时只 `fetch` 后合并 |
 | `master`（本仓库发布线） | 用户安装的就是它 | 禁止 rebase、禁止 force-push；只接受 `--no-ff` 合并进入 |
-| `sync/upstream-vX.Y.Z` | 一次性同步分支 | 只含上游内容，不带 fork 自有功能；合并完即打 tag |
+| `sync/upstream-vX.Y.Z` | 一次性功能重实现分支 | 只承载按 fork 架构重写的新功能，不带上游提交历史；合完即打 tag |
 | `feat/<主题>` | 单主题功能线 | 一个主题一条；合入 `master` 用 `--no-ff`；发布后再快进或删除 |
 
 `master` 的上游跟踪必须指向**自有 fork 的远端**（按机器命名：本机为 `origin/master`，
@@ -44,23 +44,14 @@ last_reviewed: 2026-12-18
 
 ## 上游发布新版本时
 
-完整流程见 [合入技能](../skills/upstream-merge/SKILL.md)；本文件只定裁决规则，
-不重复步骤。
+流程见 [功能重实现技能](../skills/upstream-merge/SKILL.md)；本文件只定边界，不重复操作步骤。
 
-裁决只按"这段代码归谁"判断，不按"哪个版本更新"判断：
+1. 读上游 diff，按用户价值拆成功能项；去指纹项排除，归 `dsh-adg-ptc` 的 harness-identity。
+2. 在 `sync/upstream-vX.Y.Z` 分支上按 fork 架构重写：逐会话开关、任意预设、模板编辑器和输入框 chip 保持原语义。
+3. 不执行 `git merge` 上游分支；最终只把自有功能分支 `--no-ff` 合回 `master`。
+4. 跑完整验证链，核对身份字段与 fork 独有文案，打 `vX.Y.Z-fork-sync` tag。
 
-| 冲突位置 | 裁决 | 理由 |
-| --- | --- | --- |
-| 融合逻辑、锚点、装配瀑布（上游的领域） | 上游赢 | 上游在修的是宿主契约适配，本 fork 无独立实现 |
-| 设置页 / 输入框开关 / 任意预设适配（fork 的领域） | fork 赢 | 上游从未实现，删掉即功能消失 |
-| `lib/client.js`、`lib/client.js.map` | 谁都不赢，只重建 | 生成物；`git checkout --theirs` 后 `pnpm build` |
-| `package.json` 的 `repository` / `homepage` / `bugs` | fork 赢 | 上游合并会带回原地址；安装标签必须指向本仓库 |
-| `engines.dsh`、`dsh.client` 依赖清单 | 上游赢 | 它描述宿主版本能力，不是 fork 偏好 |
-| README 正文 | 上游赢；fork 段落在上游段之后原样保留 | 见下节登记表 |
-| `cordis.patch.yml` | 取并集 | 两边都是"插入一行"，语义不冲突 |
-
-不确定归属时停下来问维护者，不要用"看起来能跑"来裁定——语义错的合并能通过
-所有测试。
+裁决按“这段代码归谁”：融合意图参考上游，重实现归 fork 架构；版本与身份字段归 fork；生成物只重建；去指纹不归本仓库。
 
 ## fork 独有段落登记（同步时必须逐字保留）
 
@@ -97,7 +88,9 @@ last_reviewed: 2026-12-18
 3. 生成物不手改；冲突一律重建。
 4. 同步后立刻核对 `package.json` 的三个身份字段。
 5. 合并前先 `git merge-tree` 预演冲突，不要拿工作树当试错场。
-6. 同步后跑完整验证链（见 [AGENTS.md](../AGENTS.md) 的 Quality Gates），
+6. 禁止把上游分支 merge 进本仓库；同步分支只装按功能重写的代码。
+7. 品牌去指纹不属于本仓库，统一归 `dsh-adg-ptc` 的 harness-identity。
+8. 同步后跑完整验证链（见 [AGENTS.md](../AGENTS.md) 的 Quality Gates），
    真机验收跑不了就在 `docs-work/pending.md` 登记，不要当成通过。
 
 ## 相关文件

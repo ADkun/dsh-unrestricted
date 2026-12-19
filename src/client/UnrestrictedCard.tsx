@@ -1,6 +1,6 @@
 /**
  * The unrestricted settings view:
- * - Master toggle card with native Switch, status Tag, and scope boundary notes
+ * - Mode overview with status Tag and scope boundary notes
  * - Editable execution-mode prompt card with save, discard, and reset-to-default
  * - Per-preset coverage list with StateDot, Tag, preview drawer, and one-click copy
  */
@@ -39,23 +39,6 @@ function Button(props: {
   )
 }
 
-function Switch(props: {
-  checked: boolean
-  disabled?: boolean
-  label?: string
-  onChange?: (checked: boolean) => void
-}) {
-  return (
-    <input
-      type="checkbox"
-      className="dsh-unrestricted-switch"
-      checked={props.checked}
-      disabled={props.disabled}
-      aria-label={props.label}
-      onChange={(event) => { props.onChange?.(event.target.checked) }}
-    />
-  )
-}
 
 function Tag(props: { tone?: TagTone; children?: ReactNode }) {
   return <span className="dsh-unrestricted-tag" data-tone={props.tone ?? 'neutral'}>{props.children}</span>
@@ -94,12 +77,13 @@ const MODE_ROWS: ReadonlyArray<{
   presetKey: UnrestrictedLocaleKey
 }> = [
   { id: 'standard', labelKey: 'modeStandard', descKey: 'modeStandardDesc', presetKey: 'presetStandard' },
+  { id: 'chat', labelKey: 'modeChat', descKey: 'modeChatDesc', presetKey: 'presetChat' },
   { id: 'ptc', labelKey: 'modePtc', descKey: 'modePtcDesc', presetKey: 'presetPtc' },
   { id: 'cordis', labelKey: 'modeCordis', descKey: 'modeCordisDesc', presetKey: 'presetCordis' },
   { id: 'minimal', labelKey: 'modeMinimal', descKey: 'modeMinimalDesc', presetKey: 'presetMinimal' },
 ]
 
-/** The four shipped preset ids, in display order; any other id sorts after. */
+/** The built-in preset ids, in display order; any other id sorts after. */
 const KNOWN_PRESET_IDS: readonly string[] = MODE_ROWS.map((row) => row.id)
 
 /** One rendered coverage row: shipped ids carry localized copy, others their own name. */
@@ -189,11 +173,14 @@ export function UnrestrictedCard(props: UnrestrictedCardProps) {
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const openEntry = openPreview === null ? undefined : view.previews[openPreview]
 
-  // The host reports every preset this profile can run (shipped four first, then
+  // The host reports every preset this profile can run (built-in ids first, then
   // any user-authored or future preset). Show them all, not just the four shipped.
   const modes = status?.modes ?? {}
+  const knownRows = status === null
+    ? MODE_ROWS.filter(row => row.id !== 'chat')
+    : MODE_ROWS.filter(row => Object.hasOwn(modes, row.id))
   const rows: DisplayRow[] = [
-    ...MODE_ROWS.map((row) => ({
+    ...knownRows.map((row) => ({
       id: row.id,
       label: t(row.labelKey),
       desc: t(row.descKey),
@@ -319,15 +306,12 @@ export function UnrestrictedCard(props: UnrestrictedCardProps) {
 
   return (
     <div className="dsh-unrestricted-root" aria-busy={view.busy}>
-      {/* Card 1: Mode overview, host-identity stripping, and scope note */}
+      {/* Card 1: Mode overview and scope note */}
       <section className="dsh-unrestricted-card" aria-labelledby="dsh-unrestricted-main-title">
         <div className="dsh-unrestricted-header">
           <div className="dsh-unrestricted-headerTitle">
             <h3 id="dsh-unrestricted-main-title" className="dsh-unrestricted-title">{t('title')}</h3>
             <Tag tone={summaryTone}>{t(summaryKey)}</Tag>
-            {view.settingsStatus === 'ready' && view.stripHostIdentity && (
-              <Tag tone="outline">{t('stripHostBadge')}</Tag>
-            )}
             {view.settingsStatus === 'ready' && view.isCustomPrompt && (
               <Tag tone="info">{t('customPromptBadge')}</Tag>
             )}
@@ -336,18 +320,6 @@ export function UnrestrictedCard(props: UnrestrictedCardProps) {
         <p className="dsh-unrestricted-description">{t('description')}</p>
         <p className="dsh-unrestricted-note">{t('sessionScopeNote')}</p>
         <p className="dsh-unrestricted-note">{t('scopeNote')}</p>
-        <div className="dsh-unrestricted-optionRow">
-          <div className="dsh-unrestricted-optionCopy">
-            <span className="dsh-unrestricted-modeName">{t('stripHostTitle')}</span>
-            <p className="dsh-unrestricted-note">{t('stripHostDesc')}</p>
-          </div>
-          <Switch
-            checked={view.stripHostIdentity}
-            disabled={!view.writable || view.settingsStatus !== 'ready' || view.busy}
-            label={t('stripHostTitle')}
-            onChange={(checked) => { void props.setStripHostIdentity(checked) }}
-          />
-        </div>
         {view.settingsStatus === 'loading' && (
           <p className="dsh-unrestricted-note" role="status">{t('settingsLoading')}</p>
         )}
