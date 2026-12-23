@@ -13,4 +13,4 @@
 
 | 主题 | 条目 | 更新 | 去处 |
 |---|---|---|---|
-| `upstream-sync` | 1 | 2026-12-19 | `findings/upstream-v0.2.20-merge-assessment.md` |
+| `upstream-sync` | 2 | 2026-12-24 | `findings/upstream-sync/` |
