@@ -6,6 +6,8 @@
 
 The plugin stays lightweight: the **per-conversation** "Unrestricted" button at the composer turns the rules on or off for that conversation only (the settings page edits the rule text and previews), preserving DSH's interface layout, tool-calling protocols, Plan Mode, code execution (PTC), and subagent mechanics.
 
+`0.7.0` = upstream `0.2.21` sync: `engines.dsh` widens to `>=0.2.0-rc.2 <0.5.0-0`, the live check script disables CUA entries only when the host declares them, and a missing `STRUCTURED_OUTPUT` order key falls back to `2950`. It also carries the change that shares one complete persona shadow with `dsh-adg-ptc` harness-identity.
+
 `0.6.0` = reimplemented upstream `0.2.18`–`0.2.20` non-debranding features: Chat complete-persona fusion with per-session shadows, and removal of the forced long-thinking clause. Brand de-identification belongs to `dsh-adg-ptc` harness-identity and is no longer handled here.
 
 `0.5.0` = upstream `0.2.17` sync plus a free-form prompt editor: the unrestrict rule body can be rewritten and saved right in the settings editor (the `customPrompt` config key; empty falls back to the built-in **Original**), and **Load from template** fills the draft from `prompts/*.md` or the built-in Original as a starting point. The Minimal shadow adapts to DSH `0.2.3-alpha.2`, and `engines.dsh` widens to `>=0.2.0-rc.2 <0.2.4-0`.
@@ -123,7 +125,7 @@ For CLI and server setups running `dsh web`.
 #### Install
 ```sh
 # Install specific tag
-dsh plugin --profile web add github:ADkun/dsh-unrestricted#v0.6.0
+dsh plugin --profile web add github:ADkun/dsh-unrestricted#v0.7.0
 
 # Or track master
 dsh plugin --profile web add github:ADkun/dsh-unrestricted
@@ -160,7 +162,7 @@ On Windows, the default path is:
 1. Completely exit the desktop app.
 2. Run in PowerShell or CMD:
    ```powershell
-   & "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add github:ADkun/dsh-unrestricted#v0.6.0
+   & "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add github:ADkun/dsh-unrestricted#v0.7.0
    ```
 3. Launch the desktop app and follow the activation steps below.
 

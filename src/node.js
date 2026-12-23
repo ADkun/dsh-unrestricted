@@ -86,7 +86,7 @@ export const COMPLETE_PERSONA_TRANSFORM_KEY = Symbol.for('adg.complete-persona.t
 export const COMPLETE_PERSONA_OWNER_KEY = Symbol.for('adg.complete-persona.owner')
 
 /** Current plugin package version. */
-export const PLUGIN_VERSION = '0.6.0'
+export const PLUGIN_VERSION = '0.7.0'
 
 /** Services required by this plugin (all base-backed profiles provide these). */
 export const inject = ['settings', 'systemPrompt', 'loader']

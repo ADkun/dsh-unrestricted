@@ -6,6 +6,8 @@
 
 插件保持轻量：通过输入框内的「破限」按钮**按会话**启停破限规则（设置页用于编辑规则正文与查看预览），保留 DSH 原有的界面布局、工具调用协议、计划模式（Plan Mode）、代码执行（PTC）以及子代理运行逻辑。
 
+`0.7.0` = 上游 `0.2.21` 同步：`engines.dsh` 放宽到 `>=0.2.0-rc.2 <0.5.0-0`，真机验收脚本只禁用宿主实际声明的 CUA 条目，`STRUCTURED_OUTPUT` 排序键缺失时回落 `2950`；本版还包含与 `dsh-adg-ptc` 的 harness-identity 共享同一个 complete persona 影子的改动。
+
 `0.6.0` = 上游 `0.2.18`–`0.2.20` 非去指纹功能重实现：新增 Chat 完整人设预设融合、按会话生效的 shadow、移除强制长思考条款；品牌去指纹交给 `dsh-adg-ptc` 的 harness-identity，本插件不再负责。
 
 `0.5.0` = 上游 `0.2.17` 同步 + 提示词自由编辑：破限规则正文可在设置页编辑框里直接改写并保存（配置项 `customPrompt`，为空回退内置「原版」），「从模板载入」把 `prompts/*.md` 或内置原版填入草稿作为起点；Minimal 影子适配 DSH `0.2.3-alpha.2`，`engines.dsh` 放宽为 `>=0.2.0-rc.2 <0.2.4-0`。
@@ -123,7 +125,7 @@
 #### 安装
 ```sh
 # 安装指定版本
-dsh plugin --profile web add github:ADkun/dsh-unrestricted#v0.6.0
+dsh plugin --profile web add github:ADkun/dsh-unrestricted#v0.7.0
 
 # 或安装 master 最新代码
 dsh plugin --profile web add github:ADkun/dsh-unrestricted
@@ -160,7 +162,7 @@ dsh plugin --profile web remove dsh-unrestricted
 1. 完全退出正在运行的桌面客户端。
 2. 打开 PowerShell 或 CMD，执行安装命令：
    ```powershell
-   & "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add github:ADkun/dsh-unrestricted#v0.6.0
+   & "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add github:ADkun/dsh-unrestricted#v0.7.0
    ```
 3. 启动桌面客户端，按下方说明启用插件与功能开关。
 

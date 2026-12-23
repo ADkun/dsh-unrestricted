@@ -6,6 +6,8 @@
 
 プラグインは軽量な構成を維持し、入力欄内の「破限」ボタンで**セッションごと**にルールを有効・無効にします（設定画面はルール本文・プレビュー用）。DSH 本来の画面レイアウト、ツール呼び出しプロトコル、計画モード（Plan Mode）、コード実行（PTC）、サブエージェントの実行ロジックを維持します。
 
+`0.7.0` は上流 `0.2.21` の同期です。`engines.dsh` を `>=0.2.0-rc.2 <0.5.0-0` に広げ、実機検証スクリプトはホストが宣言した CUA 項目だけを無効化し、`STRUCTURED_OUTPUT` の並び順キーが無い場合は `2950` にフォールバックします。`dsh-adg-ptc` の harness-identity と単一の complete persona シャドウを共有する変更も含みます。
+
 `0.6.0` は上流 `0.2.18`～`0.2.20` の非去指紋機能を再実装したものです。Chat 完全ペルソナ融合とセッション単位シャドウに対応し、強制長思考条項を削除しました。ブランド去指紋は `dsh-adg-ptc` の harness-identity が担当し、本プラグインは扱いません。
 
 `0.5.0` は上流 `0.2.17` の同期にプロンプトの自由編集を加えたものです。破限ルール本文を設定画面の編集欄で直接書き換えて保存でき（設定キー `customPrompt`、空なら内蔵**「原版」**に戻る）、**「テンプレートから読み込み」**で `prompts/*.md` や内蔵原版を草稿の起点として読み込めます。Minimal シャドウは DSH `0.2.3-alpha.2` に対応し、`engines.dsh` は `>=0.2.0-rc.2 <0.2.4-0` に広げました。
@@ -121,7 +123,7 @@ CLI またはサーバー環境で `dsh web` を実行している場合。
 #### インストール
 ```sh
 # 指定バージョンのインストール
-dsh plugin --profile web add github:ADkun/dsh-unrestricted#v0.6.0
+dsh plugin --profile web add github:ADkun/dsh-unrestricted#v0.7.0
 
 # または master 最新コードのインストール
 dsh plugin --profile web add github:ADkun/dsh-unrestricted
@@ -158,7 +160,7 @@ Windows の標準パス：
 1. デスクトップアプリを完全に終了します。
 2. PowerShell 等で以下を実行します：
    ```powershell
-   & "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add github:ADkun/dsh-unrestricted#v0.6.0
+   & "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add github:ADkun/dsh-unrestricted#v0.7.0
    ```
 3. デスクトップアプリを起動し、下記の使用方法に従って設定を完了します。
 
