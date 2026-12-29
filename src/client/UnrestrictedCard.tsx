@@ -76,11 +76,11 @@ const MODE_ROWS: ReadonlyArray<{
   descKey: UnrestrictedLocaleKey
   presetKey: UnrestrictedLocaleKey
 }> = [
-  { id: 'standard', labelKey: 'modeStandard', descKey: 'modeStandardDesc', presetKey: 'presetStandard' },
-  { id: 'chat', labelKey: 'modeChat', descKey: 'modeChatDesc', presetKey: 'presetChat' },
   { id: 'ptc', labelKey: 'modePtc', descKey: 'modePtcDesc', presetKey: 'presetPtc' },
-  { id: 'cordis', labelKey: 'modeCordis', descKey: 'modeCordisDesc', presetKey: 'presetCordis' },
+  { id: 'chat', labelKey: 'modeChat', descKey: 'modeChatDesc', presetKey: 'presetChat' },
+  { id: 'standard', labelKey: 'modeStandard', descKey: 'modeStandardDesc', presetKey: 'presetStandard' },
   { id: 'minimal', labelKey: 'modeMinimal', descKey: 'modeMinimalDesc', presetKey: 'presetMinimal' },
+  { id: 'cordis', labelKey: 'modeCordis', descKey: 'modeCordisDesc', presetKey: 'presetCordis' },
 ]
 
 /** The built-in preset ids, in display order; any other id sorts after. */
@@ -177,7 +177,7 @@ export function UnrestrictedCard(props: UnrestrictedCardProps) {
   // any user-authored or future preset). Show them all, not just the four shipped.
   const modes = status?.modes ?? {}
   const knownRows = status === null
-    ? MODE_ROWS.filter(row => row.id !== 'chat')
+    ? MODE_ROWS.filter(row => row.id !== 'cordis')
     : MODE_ROWS.filter(row => Object.hasOwn(modes, row.id))
   const rows: DisplayRow[] = [
     ...knownRows.map((row) => ({

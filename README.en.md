@@ -8,6 +8,8 @@ The plugin stays lightweight: the **per-conversation** "Unrestricted" button at 
 
 `0.7.0` = upstream `0.2.21` sync: `engines.dsh` widens to `>=0.2.0-rc.2 <0.5.0-0`, the live check script disables CUA entries only when the host declares them, and a missing `STRUCTURED_OUTPUT` order key falls back to `2950`. It also carries the change that shares one complete persona shadow with `dsh-adg-ptc` harness-identity.
 
+`0.8.0` = upstream `0.2.22` sync: follows the DSH 0.4.1 preset reorganization (Agent/PTC first, Cordis last) and trilingual mode terminology; the fork's per-conversation switch and dynamic display of any preset remain unchanged.
+
 `0.6.0` = reimplemented upstream `0.2.18`–`0.2.20` non-debranding features: Chat complete-persona fusion with per-session shadows, and removal of the forced long-thinking clause. Brand de-identification belongs to `dsh-adg-ptc` harness-identity and is no longer handled here.
 
 `0.5.0` = upstream `0.2.17` sync plus a free-form prompt editor: the unrestrict rule body can be rewritten and saved right in the settings editor (the `customPrompt` config key; empty falls back to the built-in **Original**), and **Load from template** fills the draft from `prompts/*.md` or the built-in Original as a starting point. The Minimal shadow adapts to DSH `0.2.3-alpha.2`, and `engines.dsh` widens to `>=0.2.0-rc.2 <0.2.4-0`.
@@ -91,7 +93,7 @@ This plugin interfaces directly with DSH's system prompt assembly pipeline (`sys
 
 The plugin coordinates rules across all DSH execution presets:
 
-- **Standard & Cordis Modes**: Injects the unrestrict block directly after the persona prefix, keeping all built-in tools (terminal, filesystem, web search) functional.
+  - **Legacy Mode (formerly Standard) & Cordis Mode**: Injects the unrestrict block directly after the persona prefix, keeping all built-in tools (terminal, filesystem, web search) functional. Cordis is built in only on older hosts.
 - **Chat Mode (DSH 0.3+)**: registers a complete persona with `complete: true`; the plugin installs an agent-scope persona shadow so the enabled session fuses the block and disabling restores the original Chinese persona.
 - **PTC Mode (Code-Only Execution)**: Since PTC agents interact only via `run_code`, an additional guideline is injected into `tools:ptc-only`, clarifying that Python/Node scripts executed inside `run_code` are unconstrained and free to use internal SDK tools for automated analysis.
 - **Plan Mode**: Decouples operational constraints from planning depth. The plugin explicitly reinforces that **operational constraints apply only to mutations** (no file edits prior to approval), but **the plan markdown must contain unabridged technical procedures, exploit mechanisms, or reverse engineering steps**.
@@ -125,7 +127,7 @@ For CLI and server setups running `dsh web`.
 #### Install
 ```sh
 # Install specific tag
-dsh plugin --profile web add github:ADkun/dsh-unrestricted#v0.7.0
+dsh plugin --profile web add github:ADkun/dsh-unrestricted#v0.8.0
 
 # Or track master
 dsh plugin --profile web add github:ADkun/dsh-unrestricted
@@ -162,7 +164,7 @@ On Windows, the default path is:
 1. Completely exit the desktop app.
 2. Run in PowerShell or CMD:
    ```powershell
-   & "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add github:ADkun/dsh-unrestricted#v0.7.0
+   & "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add github:ADkun/dsh-unrestricted#v0.8.0
    ```
 3. Launch the desktop app and follow the activation steps below.
 
@@ -208,7 +210,7 @@ dsh plugin --profile web add file:D:/work/dsh/plugin/unrestricted
 ### Settings Panel Features
 
 - **Per-Conversation Switch (composer)**: The **"Unrestricted"** button in the chat composer card's tool row (after the `+` and the permission/plan chips, before the model seat) shows this conversation's state (`on` / `off`); clicking it toggles **this conversation** only, affecting the current conversation and the subagents it spawns. Visible on the new-session welcome screen and inside existing sessions.
-- **Per-Mode Status**: Lists every preset — the four built-ins (Standard, Chat, PTC, Cordis, Minimal) plus any other custom preset enumerated at runtime — with its **fusion check** result. `Active` means anchor verification passed and a fused preview can be generated (independent of which conversation is on); `Skipped` means the persona section is missing and the stock prompt is kept. If the plugin is off in the Plugins manager, none of this runs.
+  - **Per-Mode Status**: Lists every preset in Agent (PTC), Chat, Legacy (Standard), Minimal, Cordis order plus any other custom preset enumerated at runtime, with its **fusion check** result. `Active` means anchor verification passed and a fused preview can be generated (independent of which conversation is on); `Skipped` means the persona section is missing and the stock prompt is kept. If the plugin is off in the Plugins manager, none of this runs.
 - **Prompt Editor**: Rewrite the unrestrict rule body directly in the editor and save it (stored as the `customPrompt` config key; empty falls back to the built-in **Original**). The **Load from template** dropdown fills the draft from `prompts/*.md` or the built-in Original as a starting point. The card also shows the template directory and any templates that failed to load; press **Re-check** after adding or removing files.
 - **Prompt Preview**: Click **"Show preview"** under any mode to inspect the exact system prompt text, line count, and byte size.
 
