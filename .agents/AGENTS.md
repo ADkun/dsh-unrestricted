@@ -7,6 +7,7 @@
 
 | 主题 | 条目 | 更新 | 去处 |
 |---|---|---|---|
+| `dsh-upgrade` | 1 | 2026-12-30 | `knowledge/dsh-041-live-verification.md` |
 | `plugin-ui` | 1 | 2026-12-29 | `knowledge/web-profile-installed-copy.md` |
 | `upstream-sync` | 1 | 2026-12-30 | `knowledge/fork-feature-backport-policy.md` |
 
@@ -14,5 +15,6 @@
 
 | 主题 | 条目 | 更新 | 去处 |
 |---|---|---|---|
+| `dsh-upgrade` | 1 | 2026-12-30 | `findings/status-403-browser-trust-fence.md` |
 | `plugin-ui` | 1 | 2026-12-29 | `findings/custom-button-not-skinned.md` |
 | `upstream-sync` | 4 | 2026-12-30 | `findings/upstream-sync/` |

@@ -14,6 +14,7 @@ import type {
   UnrestrictedViewSnapshot,
 } from './controller.ts'
 import type { UnrestrictedLocaleKey } from './locales.ts'
+import { localizeBannerError } from './errors.ts'
 
 type TagTone = 'neutral' | 'success' | 'danger' | 'warning' | 'info' | 'outline'
 type StateDotState = 'done' | 'error' | 'idle'
@@ -126,15 +127,6 @@ function modeTagTone(mode: UnrestrictedModeState | undefined): TagTone {
     case 'failed': return 'danger'
     default: return 'neutral'
   }
-}
-
-/** Friendly localized text for top-level RPC or settings errors. */
-function localizeBannerError(message: string, t: (key: UnrestrictedLocaleKey) => string): string {
-  const lower = message.toLowerCase()
-  if (lower.includes('disconnect') || lower.includes('closed') || lower.includes('network') || lower.includes('timeout')) {
-    return t('errorRpcDisconnected')
-  }
-  return `${t('operationFailed')}${message}`
 }
 
 /** Friendly localized text for preview failures. */

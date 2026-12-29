@@ -6,11 +6,13 @@ import { en, zh } from '../src/client/locales.ts'
 
 test('zh/en dictionaries share keys and keep fork-only per-session copy', () => {
   assert.deepEqual(Object.keys(en), Object.keys(zh))
-  assert.equal(Object.keys(zh).length, 77)
+  assert.equal(Object.keys(zh).length, 78)
   assert.ok(zh.sessionScopeNote.includes('按会话'))
   assert.ok(en.sessionScopeNote.includes('per conversation'))
   assert.equal(zh.dockEnable, '破 关')
   assert.equal(en.dockEnable, 'Unrestricted off')
+  assert.ok(zh.errorRpcForbidden.includes('403'))
+  assert.ok(en.errorRpcForbidden.includes('403'))
 })
 
 test('mode labels follow DSH 0.4.1 terminology', () => {
