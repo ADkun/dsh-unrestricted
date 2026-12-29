@@ -527,5 +527,10 @@ test('custom execution prompt overrides default block safely, normalizes line en
 
   const minimalStructured = fusedMinimalPrompt(ANCHORS.structuredOutputFull, resolveExecutionModeBlock(custom))
   assert.ok(minimalStructured.includes('## Custom rules\nKeep {{char}} and {{user}} literal.'))
-  assert.ok(minimalStructured.includes(ANCHORS.structuredOutputFull))
+ assert.ok(minimalStructured.includes(ANCHORS.structuredOutputFull))
+})
+
+test('preset order follows DSH 0.4.1 reorganization', () => {
+  assert.deepEqual(PRESETS, ['ptc', 'chat', 'standard', 'minimal', 'cordis'])
+  assert.deepEqual(LEGACY_PRESETS, ['ptc', 'standard', 'minimal', 'cordis'])
 })

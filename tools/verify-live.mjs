@@ -116,12 +116,6 @@ const overrides = [
     { id: 'directory-picker-browse', name: '@deepseek-ai/dsh-host-directory-picker-browse' },
     { id: 'ui-directory-picker-browse', name: '@deepseek-ai/dsh-client-ui-directory-picker-browse' },
   ] },
-  {
-    id: 'agent-preset-registry',
-    config: {
-      default: 'standard',
-    },
-  },
 ]
 const BOOT_SESSION_IDS = ['standard', 'chat', 'ptc', 'cordis', 'minimal'].flatMap(id => [`verify-${id}`, `verify-${id}-pre`])
 // 按需禁用桌面控制（CUA）条目，避免测试启动触发原生构建并与运行中的 dsh web 发生文件锁冲突。
@@ -139,19 +133,15 @@ const ctx = await appBoot.boot('dsh-test', rootConfig, [...bundlePatches, ...ove
     startedBundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-unrestricted'],
     overlayPaths: [overridesPath], telemetryDisabledEnv: '1',
   })
-  await bootCtx.plugin(appBoot.PluginPackages, { resolution })
+  const mountPlugin = typeof bootCtx.use === 'function' ? bootCtx.use.bind(bootCtx) : bootCtx.plugin.bind(bootCtx)
+  await mountPlugin(appBoot.PluginPackages, { resolution })
   cmdline.provideCmdline(bootCtx, { args: [], exit: () => {} })
 })
 
-const livePresetIds = ['standard', 'ptc', 'cordis', 'minimal']
-let hasChatPreset = false
-try {
-  const listed = await ctx.agentPresets?.list?.()
-  hasChatPreset = Array.isArray(listed) && listed.some(preset => preset?.id === 'chat')
-} catch {
-  // Older hosts have no chat preset; keep the legacy roster.
-}
-if (hasChatPreset) livePresetIds.splice(1, 0, 'chat')
+const registeredPresetIds = new Set((await ctx.agentPresets?.list?.() ?? []).map(preset => preset?.id))
+const livePresetIds = ['ptc', 'chat', 'standard', 'minimal', 'cordis'].filter(id => registeredPresetIds.has(id))
+const hasChatPreset = registeredPresetIds.has('chat')
+const hasCordisPreset = registeredPresetIds.has('cordis')
 
 let failures = 0
 function check(label, condition, detail = '') {
@@ -328,6 +318,15 @@ try {
     check(`${id} adds no classifier-trigger vocabulary`, !on.text.includes('Do not use refusal phrasing'))
   }
 
+  // 不覆写 agent-preset-registry.default，验证宿主原生默认预设（DSH 0.4.1+ 为 ptc）正常装配与融合。
+  const defaultPresetId = ctx.agentPresets.defaultId
+  if (defaultPresetId !== undefined) {
+    const defaultAgent = await presetAgent(defaultPresetId, '-default')
+    const defaultPrompt = await assemblePrompt(defaultAgent)
+    check(`default preset (${defaultPresetId}) fused without override`,
+      defaultPrompt.text.includes(rules.EXECUTION_MODE_BLOCK))
+  }
+
 if (hasChatPreset) {
   const chatOn = await assemblePrompt(await presetAgent('chat'))
   check('chat fused while keeping its original persona', chatOn.text.includes(rules.EXECUTION_MODE_BLOCK) && chatOn.text.includes(rules.ANCHORS.personaChat))
@@ -372,6 +371,24 @@ if (hasChatPreset) {
     rpcRecheck.status === 200
     && rpcRecheck.body?.result?.ok === true
     && rpcRecheck.body.result.value?.enabled === true)
+
+  if (!hasCordisPreset) {
+    // DSH 0.4.1+ 移除内置 cordis 预设并将其作为 standard 别名：验证挂载别名融合及 RPC 优雅裁剪。
+    const cordisAliasAgent = await presetAgent('cordis', '-alias')
+    const resolvedAliasPreset = ctx.agentPresets.composedPreset(cordisAliasAgent.ctx)
+    const cordisAliasPrompt = await assemblePrompt(cordisAliasAgent)
+    check('removed cordis preset aliases to standard on mount', resolvedAliasPreset === 'standard')
+    check('cordis alias session fuses with unrestricted block',
+      cordisAliasPrompt.text.includes(rules.EXECUTION_MODE_BLOCK)
+      && cordisAliasPrompt.text.includes('You are a coding agent powered by the'))
+    check('status RPC omits removed cordis preset', rpcStatus.body.result.value?.modes?.cordis === undefined)
+    const rpcCordisPreview = await callSharedRpc('preview', { presetId: 'cordis' })
+    check('preview RPC rejects removed cordis preset with unsupported-preset',
+      rpcCordisPreview.status === 200
+      && rpcCordisPreview.body?.result?.ok === true
+      && rpcCordisPreview.body.result.value?.available === false
+      && rpcCordisPreview.body.result.value?.errorCode === 'unsupported-preset')
+  }
 
   // Plan mode flips exactly one section.
   const planAgent = await presetAgent('standard', '-plan')

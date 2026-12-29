@@ -7,10 +7,10 @@
 
 | 主题 | 条目 | 更新 | 去处 |
 |---|---|---|---|
-| `upstream-sync` | 1 | 2026-12-19 | `knowledge/fork-feature-backport-policy.md` |
+| `upstream-sync` | 1 | 2026-12-30 | `knowledge/fork-feature-backport-policy.md` |
 
 ## findings
 
 | 主题 | 条目 | 更新 | 去处 |
 |---|---|---|---|
-| `upstream-sync` | 2 | 2026-12-24 | `findings/upstream-sync/` |
+| `upstream-sync` | 3 | 2026-12-30 | `findings/upstream-sync/` |

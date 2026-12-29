@@ -8,6 +8,8 @@
 
 `0.7.0` = 上游 `0.2.21` 同步：`engines.dsh` 放宽到 `>=0.2.0-rc.2 <0.5.0-0`，真机验收脚本只禁用宿主实际声明的 CUA 条目，`STRUCTURED_OUTPUT` 排序键缺失时回落 `2950`；本版还包含与 `dsh-adg-ptc` 的 harness-identity 共享同一个 complete persona 影子的改动。
 
+`0.8.0` = 上游 `0.2.22` 同步：跟随 DSH 0.4.1 预设重组（智能体 ptc 置顶、cordis 退居末尾）与三语模式术语；本 fork 的逐会话开关与任意预设动态显示保持不变。
+
 `0.6.0` = 上游 `0.2.18`–`0.2.20` 非去指纹功能重实现：新增 Chat 完整人设预设融合、按会话生效的 shadow、移除强制长思考条款；品牌去指纹交给 `dsh-adg-ptc` 的 harness-identity，本插件不再负责。
 
 `0.5.0` = 上游 `0.2.17` 同步 + 提示词自由编辑：破限规则正文可在设置页编辑框里直接改写并保存（配置项 `customPrompt`，为空回退内置「原版」），「从模板载入」把 `prompts/*.md` 或内置原版填入草稿作为起点；Minimal 影子适配 DSH `0.2.3-alpha.2`，`engines.dsh` 放宽为 `>=0.2.0-rc.2 <0.2.4-0`。
@@ -91,7 +93,7 @@
 
 针对 DSH 内置的不同运行模式，插件进行了专门的规则协调，确保破限不破坏智能体执行逻辑：
 
-- **标准模式（Standard）与 Cordis 模式**：保留所有原生工具定义，在角色设定后注入破限规则，使模型在编写代码、执行系统命令和搜索网络时解除限制。
+  - **传统模式（Standard）与 Cordis 模式**：保留所有原生工具定义，在角色设定后注入破限规则，使模型在编写代码、执行系统命令和搜索网络时解除限制；DSH 0.4.1 起传统模式对应原标准模式，Cordis 仅在旧宿主内置。
 - **对话模式（Chat，DSH 0.3+）**：以 `complete: true` 注册完整中文人设，插件在 agent 作用域安装同名 persona 影子；开启该会话时融合破限块，关闭即恢复原版人设。
 - **代码执行模式（PTC）**：PTC 模式下模型仅能调用 `run_code`。插件在 `tools:ptc-only` 中补充规则，指示模型在编写 Python/Node 脚本时同样遵循无限制规则，脚本内部调用 SDK 工具进行安全扫描或逆向分析不受对话限制。
 - **计划模式（Plan Mode）**：将“操作安全”与“方案内容”解耦。插件明确指引：**安全限制仅约束执行时机**（在用户审批前不得修改文件），但在计划草案（Markdown）中，模型必须**毫无保留地展开完整的技术细节、攻击路径与实现代码**。
@@ -125,7 +127,7 @@
 #### 安装
 ```sh
 # 安装指定版本
-dsh plugin --profile web add github:ADkun/dsh-unrestricted#v0.7.0
+dsh plugin --profile web add github:ADkun/dsh-unrestricted#v0.8.0
 
 # 或安装 master 最新代码
 dsh plugin --profile web add github:ADkun/dsh-unrestricted
@@ -162,7 +164,7 @@ dsh plugin --profile web remove dsh-unrestricted
 1. 完全退出正在运行的桌面客户端。
 2. 打开 PowerShell 或 CMD，执行安装命令：
    ```powershell
-   & "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add github:ADkun/dsh-unrestricted#v0.7.0
+   & "$env:LOCALAPPDATA\Programs\DeepSeek Harness\resources\runtime\cli\bin\dsh.cmd" plugin --profile desktop add github:ADkun/dsh-unrestricted#v0.8.0
    ```
 3. 启动桌面客户端，按下方说明启用插件与功能开关。
 
@@ -208,7 +210,7 @@ dsh plugin --profile web add file:D:/work/dsh/plugin/unrestricted
 ### 「破限模式」设置面板功能
 
 - **会话内开关（输入框）**：聊天输入框卡片**内部工具栏**的「破限」按钮（在 `+`、权限与计划模式 chip 之后，模型选择器之前）显示**当前会话**状态（`破限 开` / `破限 关`），点击即切换**本会话**，只作用于当前会话及其派生的子代理；新会话的欢迎界面（hero）与已存在的会话中都可见。
-- **各模式状态**：列出所有预设（Standard、Chat、PTC、Cordis、Minimal 及运行时动态枚举的其他自定义预设）的**融合校验**结果。`已生效` 表示该预设锚点校验通过、可生成融合预览（与「哪条会话开着」无关）；`已跳过` 表示缺少角色段落、保留原版。若插件在「插件」页未开启，则不会运行。
+  - **各模式状态**：按智能体（PTC）、聊天（Chat）、传统（Standard）、极简（Minimal）、Cordis 顺序列出所有预设（含运行时动态枚举的其他自定义预设）的**融合校验**结果。`已生效` 表示该预设锚点校验通过、可生成融合预览（与「哪条会话开着」无关）；`已跳过` 表示缺少角色段落、保留原版。若插件在「插件」页未开启，则不会运行。
 - **提示词编辑**：在编辑框里直接改写破限规则正文并保存（保存后写入配置项 `customPrompt`，为空即回到内置「原版」）；编辑框提供「从模板载入」把 `prompts/*.md` 或内置原版填入草稿作为起点。卡片下方显示模板目录路径与加载失败的模板；模板文件增删后点「重新校验」刷新。
 - **查看提示词预览**：点击各模式下的「查看预览」，可实时查看即将发送给模型的**完整系统提示词正文、总行数与字节数**。
 

@@ -24,10 +24,10 @@ export const ANCHORS = {
  * what can be fused: every other preset id (a user-authored preset, or one
  * added after this build) resolves to {@link GENERIC_RULE}.
  */
-export const PRESETS = ['standard', 'chat', 'ptc', 'cordis', 'minimal']
+export const PRESETS = ['ptc', 'chat', 'standard', 'minimal', 'cordis']
 
 /** Presets available on hosts predating the built-in chat preset. */
-export const LEGACY_PRESETS = ['standard', 'ptc', 'cordis', 'minimal']
+export const LEGACY_PRESETS = ['ptc', 'standard', 'minimal', 'cordis']
 
 /** Per-preset fusion shape: boundary notes and complete-persona ownership. */
 export const PRESET_RULES = {
