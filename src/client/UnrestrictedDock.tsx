@@ -1,10 +1,11 @@
 /**
- * The composer tool-row switch: one compact chip inside the resident composer
+ * The composer tool-row switch: one native Button inside the resident composer
  * card, next to the shipped permission and plan controls. It flips THIS
  * conversation's per-session switch (never a global one), so turning it on in
  * one chat never touches another. Both it and the settings card read the same
  * controller, whose view carries the per-session map.
  */
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 // Type-only: the conversation composer slot contract.
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -20,7 +21,7 @@ export type UnrestrictedDockProps =
 /**
  * Render the per-conversation tool-row switch.
  * @param props - locale copy, the shared view, the current session id, and the toggle action.
- * @returns the switch chip.
+ * @returns the switch button.
  */
 export function UnrestrictedDock(props: UnrestrictedDockProps) {
   const { t, toggleSession } = props
@@ -36,17 +37,16 @@ export function UnrestrictedDock(props: UnrestrictedDockProps) {
     : on ? 'dockAriaDisable' : 'dockAriaEnable'
 
   return (
-    <button
-      type="button"
-      className="dsh-unrestricted-chip"
+    <Button
+      variant="ghost"
+      size="sm"
       data-state={state}
       aria-pressed={on}
       aria-label={t(aria)}
       disabled={!ready || view.busy || sessionId === undefined}
       onClick={() => { if (sessionId !== undefined) void toggleSession(sessionId) }}
     >
-      <span className="dsh-unrestricted-chipDot" data-state={state} />
-      <span>{t(on ? 'dockDisable' : 'dockEnable')}</span>
-    </button>
+      {t(on ? 'dockDisable' : 'dockEnable')}
+    </Button>
   )
 }
