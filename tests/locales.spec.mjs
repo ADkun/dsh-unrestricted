@@ -9,7 +9,7 @@ test('zh/en dictionaries share keys and keep fork-only per-session copy', () => 
   assert.equal(Object.keys(zh).length, 77)
   assert.ok(zh.sessionScopeNote.includes('按会话'))
   assert.ok(en.sessionScopeNote.includes('per conversation'))
-  assert.equal(zh.dockEnable, '破限 关')
+  assert.equal(zh.dockEnable, '破 关')
   assert.equal(en.dockEnable, 'Unrestricted off')
 })
 
